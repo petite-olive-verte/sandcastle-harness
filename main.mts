@@ -39,9 +39,18 @@ verifieLesSecrets();
 // Lancer avec : npm run sandcastle
 //
 // Pour chacune il déplace la carte du tableau de projet, ouvre une branche liée à
-// l'issue (`gh issue develop`), pousse une PR qui porte « Closes #n », la fusionne
-// si les vérifications passent, puis repose la carte en « Done ». Le tableau :
-// https://github.com/users/petite-olive-verte/projects/5
+// l'issue (`gh issue develop`), pousse une PR qui porte « Closes #n » et la fusionne
+// dans `sandcastle` si les vérifications passent, puis pose la carte en « sandcastle-done ».
+// Le tableau : https://github.com/users/petite-olive-verte/projects/5
+//
+// Les branches longues, de la plus exposée à la moins relue :
+//
+//   main       ← la production. Ne bouge que par une fusion de `develop`.
+//   develop    ← l'intégration relue. Ne bouge que par une fusion de `sandcastle`,
+//                et cette fusion-là est le geste d'un humain, jamais de l'agent.
+//   sandcastle ← ce que l'agent a produit. N'avance que par la fusion d'une PR
+//                d'issue, jamais par un push direct.
+//   <n>-mvp-XX-slug ← une issue, une branche, une PR.
 //
 // Le plan de ce qu'il y a à construire vit dans doc/13-tickets.md ; les issues
 // GitHub en sont la projection, et le tableau de projet leur miroir.
@@ -63,11 +72,14 @@ await run({
   // Une itération = une issue. Monter ce nombre pour enchaîner plus de tickets.
   maxIterations: 3,
 
-  // La branche temporaire de sandcastle n'est plus qu'un point de départ : l'agent
-  // crée sa propre branche par issue et la fusionne sur `origin/main` par une PR.
-  // Il revient dessus à la fin de chaque itération et l'avance sur `origin/main`,
-  // si bien que `merge-to-head` ramène le travail fusionné dans le dépôt de l'hôte.
-  branchStrategy: { type: "merge-to-head" },
+  // L'agent travaille depuis `sandcastle` et n'y committe jamais : il en tire une
+  // branche par issue, et c'est la fusion de la PR qui fait avancer `sandcastle`.
+  //
+  // Pas de `merge-to-head` : il ramènerait le travail sur la branche que l'hôte a
+  // sous la main — donc, un jour, sur `main` sans relecture. Ici le run ne touche
+  // qu'à `sandcastle`, que l'humain relit avant de la fusionner dans `develop`.
+  // Le worktree est réutilisé d'un run à l'autre et avancé depuis `origin`.
+  branchStrategy: { type: "branch", branch: "sandcastle", baseBranch: "origin/sandcastle" },
 
   hooks: {
     sandbox: {
@@ -85,6 +97,21 @@ await run({
         {
           command:
             'git config user.email >/dev/null 2>&1 || git config user.email "sandcastle@betclash.local"; git config user.name >/dev/null 2>&1 || git config user.name "Sandcastle"; true',
+        },
+        // Les garde-fous du flux branche → PR. L'agent a dérivé plusieurs fois
+        // (commits sur sa branche de départ, tickets enchaînés sur la branche
+        // du précédent) : ces hooks refusent un commit hors branche d'issue,
+        // un message qui cite une autre issue que celle de la branche, et tout
+        // push direct sur `main`. Cf. .sandcastle/git-hooks/.
+        //
+        // On les copie **hors du dépôt** avant de brancher `core.hooksPath`
+        // dessus : l'agent change de branche à chaque itération, et des hooks
+        // restés dans l'arbre de travail disparaîtraient silencieusement au
+        // premier `gh issue develop` sur une base qui ne les porte pas encore.
+        // Le garde-fou ne doit pas dépendre de la branche qu'il surveille.
+        {
+          command:
+            'mkdir -p "$HOME"/.git-hooks-betclash && cp .sandcastle/git-hooks/* "$HOME"/.git-hooks-betclash/ && chmod +x "$HOME"/.git-hooks-betclash/* && git config core.hooksPath "$HOME"/.git-hooks-betclash',
         },
         // Postgres local : le cluster est initialisé au build de l'image, sous
         // l'utilisateur agent. Les tests fonctionnels ont donc une vraie base

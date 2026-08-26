@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#
+# Garde-fou : on ne pousse que des branches d'issue.
+#
+# `sandcastle` n'avance que par la fusion d'une pull request d'issue
+# (`gh pr merge --squash`), et `develop` puis `main` que par la relecture d'un
+# humain. Un `git push` direct sur l'une des trois court-circuite la revue : ni
+# trace depuis l'issue, ni relecture avant que le code n'arrive sur la cible.
+set -euo pipefail
+
+refus=0
+
+# git passe sur stdin une ligne par ref poussée :
+#   <ref locale> <sha local> <ref distante> <sha distant>
+while read -r ref_locale _ ref_distante _; do
+  [ -n "${ref_distante:-}" ] || continue
+
+  case "$ref_distante" in
+    refs/heads/main|refs/heads/master|refs/heads/develop)
+      cat >&2 <<AIDE
+
+  ✖ push refusé — « ${ref_distante#refs/heads/} » est relue par un humain.
+    Elle n'avance que par la fusion de \`sandcastle\`, pas par un push.
+
+AIDE
+      refus=1 ;;
+    refs/heads/sandcastle)
+      cat >&2 <<AIDE
+
+  ✖ push refusé — « sandcastle » n'avance que par la fusion d'une pull request :
+
+      gh pr create --base sandcastle --head <ta branche> --title "…" --body "Closes #<numéro>…"
+      gh pr merge --squash --delete-branch --subject "…" --body "Closes #<numéro>"
+
+AIDE
+      refus=1 ;;
+  esac
+done
+
+exit "$refus"

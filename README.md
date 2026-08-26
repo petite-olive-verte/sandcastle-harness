@@ -1,11 +1,32 @@
 # Agents sandcastle sur BetClash
 
 [sandcastle](https://github.com/mattpocock/sandcastle) fait tourner un agent Claude Code
-dans un conteneur isolé, sur une branche temporaire, et fusionne le résultat dans `HEAD`.
+dans un conteneur isolé. Ici il travaille depuis la branche d'intégration `sandcastle`,
+et **rien de ce qu'il produit n'atteint `develop` sans qu'un humain l'ait relu**.
 
 ```bash
 npm run sandcastle
 ```
+
+## Les branches
+
+| Branche | Ce que c'est | Comment elle avance |
+|---|---|---|
+| `<n>-mvp-XX-slug` | une issue, une branche, une PR | l'agent y committe, une fois |
+| `sandcastle` | ce que l'agent a produit, en attente de relecture | la fusion d'une PR d'issue, par l'agent |
+| `develop` | l'intégration relue | **toi**, quand tu fusionnes `sandcastle` |
+| `main` | la production, branche par défaut | **toi**, quand tu fusionnes `develop` |
+
+L'agent s'arrête à `sandcastle`. Il n'ouvre pas de PR vers `develop`, ne pousse sur
+aucune des trois branches longues, et ne pose jamais une carte en `Review` ni en
+`Done` — au mieux en **`sandcastle-done`**, qui veut dire « le code est dans
+`sandcastle`, la balle est chez l'humain ».
+
+Les issues, elles, ne se ferment qu'en arrivant sur `main` : GitHub n'honore les
+`Closes #n` que sur la branche par défaut. D'où le `gh pr merge --squash --body
+"Closes #n"` de l'agent — la mention reste dans le commit et voyage avec lui jusqu'à
+`main`, où elle ferme l'issue. L'itération suivante voit l'issue fermée et repose la
+carte en `Done`.
 
 ## Ce qu'il fait
 
@@ -18,13 +39,14 @@ Une itération, vue de GitHub :
 | Étape | Trace laissée |
 |---|---|
 | L'agent prend le ticket | la carte passe en **In Progress** sur le [tableau](https://github.com/users/petite-olive-verte/projects/5) |
-| Il ouvre sa branche | `gh issue develop` → la branche apparaît dans l'encart « Development » de l'issue |
-| Il code, teste, committe | un commit, message en français, `refs #<numéro>` |
+| Il ouvre sa branche | `gh issue develop --base sandcastle` → `2-mvp-01-squelette-symfony` apparaît dans l'encart « Development » de l'issue |
+| Il code, teste, committe | un commit, message en français, `Closes #<numéro>` |
 | Il note ce qui compte | commentaire d'issue : écarts à la doc, arbitrages, restes à faire |
-| Il ouvre la PR | corps en `Closes #<numéro>`, donc PR ↔ issue liées |
-| Les vérifications passent | `gh pr merge --squash` → l'issue se ferme, la carte passe en **Done** |
-| Elles ne passent pas | la PR reste ouverte, carte en **Review**, le pourquoi en commentaire |
-| Il est bloqué | carte en **In pause**, commentaire, et il passe au ticket suivant |
+| Il ouvre la PR | `--base sandcastle`, corps en `Closes #<numéro>`, donc PR ↔ issue liées |
+| Les vérifications passent | `gh pr merge --squash` dans `sandcastle` → carte en **sandcastle-done** et label `sandcastle-done` sur l'issue, la balle est dans ton camp |
+| Elles ne passent pas | la PR reste ouverte, carte en **In pause**, le pourquoi en commentaire |
+| Il est bloqué | carte en **In pause**, commentaire, et l'itération s'arrête là — le ticket suivant est pour l'itération suivante |
+| **Toi**, plus tard | tu fusionnes `sandcastle` → `develop` → `main` ; les issues se ferment, l'agent repose les cartes en **Done** |
 
 Les issues sont la projection de [`doc/13-tickets.md`](../doc/13-tickets.md) — le plan MVP.
 Elles sont ordonnées par dépendances : `MVP-01` avant `MVP-02`, etc. Le tableau de projet
@@ -47,8 +69,19 @@ demande à l'agent d'appeler.
 ```bash
 .sandcastle/bin/projet statut 12 "In Progress"
 .sandcastle/bin/projet montre 12
-.sandcastle/bin/projet colonnes          # Todo · In Progress · In pause · Review · Done
+.sandcastle/bin/projet colonnes          # Todo · In Progress · In pause · sandcastle-done · Review · Done
 ```
+
+Les colonnes, et à qui appartient chacune :
+
+| Colonne | Qui la pose | Ce qu'elle dit |
+|---|---|---|
+| `Todo` | toi | le ticket attend |
+| `In Progress` | l'agent | il l'a pris |
+| `In pause` | l'agent | bloqué, ou PR non fusionnable |
+| `sandcastle-done` | l'agent | fusionné dans `sandcastle`, **à toi de jouer** — et l'issue porte le label du même nom |
+| `Review` | toi | tu as pris le lot en relecture |
+| `Done` | l'agent, en rattrapage | l'issue est fermée, donc le code est sur `main` |
 
 Une issue absente du tableau y est ajoutée au premier `statut` — un ticket créé après coup
 n'est donc jamais perdu de vue. `montre` ne modifie rien.
@@ -56,14 +89,68 @@ n'est donc jamais perdu de vue. `montre` ne modifie rien.
 Le script ne dépend que de `gh` (il utilise `gh api graphql --jq`, pas `jq`). Le projet
 visé se règle par `PROJET_NUMERO`, `PROJET_PROPRIETAIRE`, `PROJET_DEPOT`.
 
-## Après un run
+## `git-hooks/` — le flux branche → PR, en dur
 
-L'agent fusionne ses PR sur `origin/main`. Le dépôt de l'hôte, lui, ne bouge que par le
-`merge-to-head` de fin d'itération :
+Le prompt a décrit ce flux dès le départ ; l'agent en est sorti quand même. Il a
+committé sur sa branche de départ, puis enchaîné le ticket suivant sur la branche du
+précédent : du code sur une branche longue sans branche liée ni pull request, et un
+tableau qui affichait « In Progress » sur un ticket déjà écrit.
+
+Trois hooks git, copiés par `onSandboxReady` hors du dépôt (`$HOME/.git-hooks-betclash`,
+puis `git config core.hooksPath`), rendent la dérive impossible plutôt que déconseillée.
+Hors du dépôt, parce que l'agent change de branche à chaque itération : des hooks restés
+dans l'arbre de travail s'évaporeraient au premier `gh issue develop` sur une base qui ne
+les porte pas encore, et le garde-fou tomberait sans bruit.
+
+| Hook | Ce qu'il refuse |
+|---|---|
+| `pre-commit` | un commit sur `sandcastle`, `develop`, `main`, en HEAD détachée, ou sur une branche qui ne commence pas par `<numéro>-` |
+| `commit-msg` | un message qui ne cite pas le `#<numéro>` porté par le nom de la branche |
+| `pre-push` | un push vers `sandcastle`, `develop` ou `main` |
+
+D'où la convention de nom : `gh issue develop <numéro> --name <numéro>-mvp-XX-slug`.
+Le numéro en tête n'est pas cosmétique, c'est la clé que lisent `commit-msg` et
+`pre-commit`. C'est ce qui attrape le cas coûteux : l'agent qui passe à MVP-02 sans
+quitter la branche de MVP-01 voit son `refs #3` refusé sur une branche `2-…`.
+
+Chaque refus explique en français quoi faire à la place — le message est lu par
+l'agent, pas par un humain. Le prompt lui interdit `--no-verify`.
+
+Les hooks ne s'appliquent **que dans le conteneur** : rien n'est posé sur le dépôt de
+l'hôte. Pour les essayer :
 
 ```bash
-git pull
+git -c core.hooksPath=.sandcastle/git-hooks commit -m "…"
 ```
+
+## Après un run — ce qu'il te reste à faire
+
+L'agent a fusionné ses PR dans `origin/sandcastle` et posé ses cartes en **Review**.
+Rien n'a bougé sur `develop` ni sur `main` : c'est ton tour.
+
+```bash
+git fetch origin
+git log --oneline origin/develop..origin/sandcastle     # ce qu'il a produit
+gh pr create --base develop --head sandcastle --title "…" --body "…"
+```
+
+Les cartes concernées sont en **sandcastle-done**, et les issues portent le label du
+même nom :
+
+```bash
+gh issue list --label sandcastle-done --state all
+```
+
+Tu relis, tu les passes en
+**Review** si tu veux marquer que tu t'y es mis, tu fusionnes dans `develop`, puis
+`develop` dans `main` quand ça te va. Les `Closes #n` portés par les commits ferment
+les issues en arrivant sur `main`, et le run suivant repose les cartes en **Done** en
+retirant le label — si bien que `label:sandcastle-done` est toujours la file exacte de
+ce qui attend ta relecture.
+
+Le worktree du conteneur est réutilisé d'un run à l'autre et avancé depuis `origin` :
+pas de `merge-to-head`, donc la branche que tu as sous la main sur l'hôte n'est jamais
+touchée par un run.
 
 ## L'environnement
 
@@ -116,9 +203,11 @@ le tableau reste figé. `.env.example` détaille les permissions d'un jeton fine
 | Envie | Où |
 |---|---|
 | Enchaîner plus de tickets | `maxIterations` dans `main.mts` |
+| Changer la branche d'intégration | `branchStrategy` dans `main.mts`, les trois hooks, et `prompt.md` |
 | Réduire le coût d'une session | `claudeCode("claude-sonnet-5")` dans `main.mts` |
 | Changer ce que l'agent lit ou vérifie | `prompt.md` |
-| Relire les PR au lieu de les laisser fusionner | retirer l'étape 9 de `prompt.md` |
+| Assouplir ou durcir le flux branche → PR | `git-hooks/` **et** `prompt.md` — les deux disent la même chose |
+| Relire chaque PR d'issue plutôt que le lot | retirer l'étape 9 de `prompt.md` — les PR restent ouvertes sur `sandcastle` |
 | Restreindre les tickets pris | retirer le label `Sandcastle` des issues à mettre de côté |
 | Viser un autre tableau | `PROJET_NUMERO` / `PROJET_PROPRIETAIRE` |
 | Voir les logs d'un run | `.sandcastle/logs/` |

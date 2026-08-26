@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+#
+# Garde-fou : un commit ne se pose que sur une branche d'issue.
+#
+# Les branches longues du dépôt — `main`, `develop`, `sandcastle` — n'avancent
+# jamais par un commit direct. L'agent a dérivé plusieurs fois : il committait
+# sur sa branche de départ, ou enchaînait les tickets suivants sur la branche du
+# premier. Le code arrivait alors sur une branche longue sans branche liée ni
+# pull request, et le tableau de projet mentait.
+#
+# Ce hook refuse tout commit qui n'est pas sur une branche `<numéro>-…`, celle
+# que crée `gh issue develop`. Voir .sandcastle/prompt.md § « Les garde-fous ».
+set -euo pipefail
+
+branche=$(git symbolic-ref --quiet --short HEAD || true)
+
+refuse() {
+  cat >&2 <<AIDE
+
+  ✖ commit refusé — $1
+
+  Un commit ne se pose que sur une branche d'issue, créée par :
+
+      gh issue develop <numéro> --base sandcastle --name <numéro>-mvp-XX-un-slug-court --checkout
+
+  C'est ce qui lie la branche à l'issue dans l'encart « Development ». Le
+  travail rejoint ensuite \`sandcastle\` par une pull request, et \`sandcastle\`
+  ne rejoint \`develop\` que par la relecture d'un humain.
+
+  Si tu as déjà écrit du code ici : mets-le de côté (\`git stash -u\`), ouvre la
+  branche d'issue, puis \`git stash pop\`.
+
+AIDE
+  exit 1
+}
+
+[ -n "$branche" ] || refuse "HEAD est détachée."
+
+case "$branche" in
+  main|master|develop)
+    refuse "tu es sur « $branche ». Cette branche est relue par un humain : elle n'avance que par une fusion de \`sandcastle\`." ;;
+  sandcastle)
+    refuse "tu es sur « sandcastle », la branche d'intégration. Elle n'avance que par la fusion d'une pull request d'issue." ;;
+esac
+
+case "$branche" in
+  [0-9]*-*) ;;
+  *)
+    refuse "« $branche » ne commence pas par un numéro d'issue. Nomme la branche <numéro>-mvp-XX-un-slug-court." ;;
+esac

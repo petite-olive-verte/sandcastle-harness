@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+#
+# Garde-fou : un commit parle de l'issue de sa branche, et d'elle seule.
+#
+# La branche s'appelle `<numéro>-mvp-XX-slug` (c'est le nom que pose
+# `gh issue develop`). Le message doit donc citer `#<numéro>` — sous la forme
+# `Closes #<numéro>` dans le corps, comme le demande .sandcastle/prompt.md. C'est
+# cette mention qui fermera l'issue le jour où le commit atteindra `main`, la
+# branche par défaut : la fusion dans `sandcastle` puis `develop` ne ferme rien.
+#
+# Ce hook attrape la dérive la plus coûteuse : enchaîner le ticket suivant sur
+# la branche du précédent. Le commit référence alors une autre issue que celle
+# de la branche, et il est refusé.
+set -euo pipefail
+
+fichier=${1:?message de commit attendu}
+branche=$(git symbolic-ref --quiet --short HEAD || true)
+numero=${branche%%-*}
+
+# Le pre-commit a déjà refusé tout ce qui ne ressemble pas à `<numéro>-…`.
+case "$numero" in
+  ''|*[!0-9]*) exit 0 ;;
+esac
+
+# On ignore les lignes de commentaire que git ajoute au gabarit.
+message=$(grep -v '^#' "$fichier" || true)
+
+if printf '%s' "$message" | grep -qE "#$numero([^0-9]|$)"; then
+  exit 0
+fi
+
+autre=$(printf '%s' "$message" | grep -oE '#[0-9]+' | head -1 || true)
+
+cat >&2 <<AIDE
+
+  ✖ commit refusé — le message ne cite pas #$numero.
+
+  La branche « $branche » porte l'issue #$numero. Le corps du message doit
+  la référencer :
+
+      Closes #$numero
+
+AIDE
+
+if [ -n "$autre" ]; then
+  cat >&2 <<AIDE
+  Il cite « $autre ». Si tu es passé au ticket suivant : arrête-toi ici.
+  Une itération = une issue. Ouvre la pull request de #$numero vers \`sandcastle\`,
+  fusionne-la, et laisse l'itération suivante prendre $autre sur sa propre branche.
+
+AIDE
+fi
+
+exit 1

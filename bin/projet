@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+#
+# Tient à jour le tableau de projet BetClash depuis le conteneur sandcastle.
+# https://github.com/users/petite-olive-verte/projects/5
+#
+#   projet statut 12 "In Progress"   déplace l'issue #12 dans la colonne
+#   projet montre 12                 affiche la colonne où elle se trouve
+#   projet colonnes                  liste les colonnes possibles
+#
+# L'issue est ajoutée au projet si elle n'y figure pas encore : une issue
+# traitée se retrouve donc toujours sur le tableau, même créée après coup.
+#
+# Tout passe par `gh api graphql --jq` : ni jq ni python ne sont requis dans
+# l'image. GH_TOKEN doit porter la portée `project`, sinon l'API répond
+# « Resource not accessible by personal access token ». Cf. .env.example.
+set -euo pipefail
+
+DEPOT=${PROJET_DEPOT:-petite-olive-verte/betclash}
+PROPRIETAIRE=${PROJET_PROPRIETAIRE:-petite-olive-verte}
+NUMERO=${PROJET_NUMERO:-5}
+CHAMP=${PROJET_CHAMP:-Status}
+
+PROPRIO_DEPOT=${DEPOT%%/*}
+NOM_DEPOT=${DEPOT##*/}
+
+usage() {
+  cat >&2 <<'AIDE'
+usage: projet statut <numéro d'issue> <colonne>
+       projet montre <numéro d'issue>
+       projet colonnes
+AIDE
+  exit 64
+}
+
+REQUETE_PROJET='
+  query($proprietaire:String!, $numero:Int!, $champ:String!) {
+    user(login: $proprietaire) {
+      projectV2(number: $numero) {
+        id
+        field(name: $champ) {
+          ... on ProjectV2SingleSelectField { id options { id name } }
+        }
+      }
+    }
+  }'
+
+# Interroge le projet et n'en garde que ce que demande le filtre jq.
+interroge_le_projet() {
+  gh api graphql -f query="$REQUETE_PROJET" \
+    -F proprietaire="$PROPRIETAIRE" -F numero="$NUMERO" -F champ="$CHAMP" \
+    --jq "$1"
+}
+
+REQUETE_ISSUE='
+  query($proprietaire:String!, $depot:String!, $issue:Int!) {
+    repository(owner: $proprietaire, name: $depot) {
+      issue(number: $issue) {
+        id
+        projectItems(first: 20) { nodes { id project { id } } }
+      }
+    }
+  }'
+
+interroge_l_issue() {
+  gh api graphql -f query="$REQUETE_ISSUE" \
+    -F proprietaire="$PROPRIO_DEPOT" -F depot="$NOM_DEPOT" -F issue="$1" \
+    --jq "$2"
+}
+
+# Identifiant de la carte de l'issue dans le projet. Avec « creer » en
+# troisième argument, l'issue absente y est ajoutée ; sans lui, on ne renvoie
+# rien — `montre` ne doit pas modifier le tableau qu'il inspecte.
+trouve_la_carte() {
+  local issue=$1 projet=$2 creation=${3:-} carte contenu
+  carte=$(interroge_l_issue "$issue" \
+    ".data.repository.issue.projectItems.nodes[] | select(.project.id == \"$projet\") | .id")
+  if [ -n "$carte" ]; then
+    printf '%s' "$carte"
+    return
+  fi
+  [ "$creation" = "creer" ] || return 0
+  contenu=$(interroge_l_issue "$issue" '.data.repository.issue.id')
+  if [ -z "$contenu" ]; then
+    echo "projet: issue #$issue introuvable dans $DEPOT" >&2
+    exit 1
+  fi
+  gh api graphql -f query='
+    mutation($projet:ID!, $contenu:ID!) {
+      addProjectV2ItemById(input: {projectId: $projet, contentId: $contenu}) {
+        item { id }
+      }
+    }' -F projet="$projet" -F contenu="$contenu" \
+    --jq '.data.addProjectV2ItemById.item.id'
+}
+
+commande=${1:-}
+[ -n "$commande" ] || usage
+
+if [ "$commande" = "colonnes" ]; then
+  interroge_le_projet '.data.user.projectV2.field.options[].name'
+  exit 0
+fi
+
+issue=${2:-}
+case "$issue" in
+  '' | *[!0-9]*) usage ;;
+esac
+
+projet=$(interroge_le_projet '.data.user.projectV2.id')
+
+case "$commande" in
+  montre)
+    carte=$(trouve_la_carte "$issue" "$projet")
+    if [ -z "$carte" ]; then
+      echo "hors projet"
+      exit 0
+    fi
+    gh api graphql -f query='
+      query($carte:ID!, $champ:String!) {
+        node(id: $carte) {
+          ... on ProjectV2Item {
+            fieldValueByName(name: $champ) {
+              ... on ProjectV2ItemFieldSingleSelectValue { name }
+            }
+          }
+        }
+      }' -F carte="$carte" -F champ="$CHAMP" \
+      --jq '.data.node.fieldValueByName.name // "sans colonne"'
+    ;;
+
+  statut)
+    colonne=${3:-}
+    # Le nom de colonne part dans un filtre jq : on le borne à des lettres.
+    case "$colonne" in
+      '' | *[![:alnum:]\ -]*) usage ;;
+    esac
+    option=$(interroge_le_projet \
+      ".data.user.projectV2.field.options[] | select(.name == \"$colonne\") | .id")
+    if [ -z "$option" ]; then
+      echo "projet: colonne « $colonne » inconnue. Colonnes possibles :" >&2
+      interroge_le_projet '.data.user.projectV2.field.options[].name' | sed 's/^/  /' >&2
+      exit 1
+    fi
+    carte=$(trouve_la_carte "$issue" "$projet" creer)
+    champ=$(interroge_le_projet '.data.user.projectV2.field.id')
+    gh api graphql -f query='
+      mutation($projet:ID!, $carte:ID!, $champ:ID!, $option:String!) {
+        updateProjectV2ItemFieldValue(input: {
+          projectId: $projet, itemId: $carte, fieldId: $champ,
+          value: {singleSelectOptionId: $option}
+        }) { projectV2Item { id } }
+      }' -F projet="$projet" -F carte="$carte" -F champ="$champ" -F option="$option" \
+      --silent
+    echo "#$issue → $colonne"
+    ;;
+
+  *) usage ;;
+esac

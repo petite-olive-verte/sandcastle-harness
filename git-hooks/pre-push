@@ -2,10 +2,10 @@
 #
 # Garde-fou : on ne pousse que des branches d'issue.
 #
-# `sandcastle` n'avance que par la fusion d'une pull request d'issue
-# (`gh pr merge --squash`), et `develop` puis `main` que par la relecture d'un
-# humain. Un `git push` direct sur l'une des trois court-circuite la revue : ni
-# trace depuis l'issue, ni relecture avant que le code n'arrive sur la cible.
+# `develop` n'avance que par la fusion d'une pull request d'issue
+# (`gh pr merge --squash`), et `main` que par la relecture d'un humain. Un
+# `git push` direct sur l'une des deux court-circuite le flux : ni trace depuis
+# l'issue, ni pull request où lire ce qui a changé.
 set -euo pipefail
 
 refus=0
@@ -16,20 +16,20 @@ while read -r ref_locale _ ref_distante _; do
   [ -n "${ref_distante:-}" ] || continue
 
   case "$ref_distante" in
-    refs/heads/main|refs/heads/master|refs/heads/develop)
+    refs/heads/main|refs/heads/master)
       cat >&2 <<AIDE
 
-  ✖ push refusé — « ${ref_distante#refs/heads/} » est relue par un humain.
-    Elle n'avance que par la fusion de \`sandcastle\`, pas par un push.
+  ✖ push refusé — « ${ref_distante#refs/heads/} » est la production.
+    Elle n'avance que par la fusion de \`develop\`, faite par un humain.
 
 AIDE
       refus=1 ;;
-    refs/heads/sandcastle)
+    refs/heads/develop)
       cat >&2 <<AIDE
 
-  ✖ push refusé — « sandcastle » n'avance que par la fusion d'une pull request :
+  ✖ push refusé — « develop » n'avance que par la fusion d'une pull request :
 
-      gh pr create --base sandcastle --head <ta branche> --title "…" --body "Closes #<numéro>…"
+      gh pr create --base develop --head <ta branche> --title "…" --body "Closes #<numéro>…"
       gh pr merge --squash --delete-branch --subject "…" --body "Closes #<numéro>"
 
 AIDE

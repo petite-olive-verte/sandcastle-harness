@@ -6,7 +6,7 @@
 # `gh issue develop`). Le message doit donc citer `#<numéro>` — sous la forme
 # `Closes #<numéro>` dans le corps, comme le demande .sandcastle/prompt.md. C'est
 # cette mention qui fermera l'issue le jour où le commit atteindra `main`, la
-# branche par défaut : la fusion dans `sandcastle` puis `develop` ne ferme rien.
+# branche par défaut : la fusion dans `develop` ne ferme rien.
 #
 # Ce hook attrape la dérive la plus coûteuse : enchaîner le ticket suivant sur
 # la branche du précédent. Le commit référence alors une autre issue que celle
@@ -45,7 +45,7 @@ AIDE
 if [ -n "$autre" ]; then
   cat >&2 <<AIDE
   Il cite « $autre ». Si tu es passé au ticket suivant : arrête-toi ici.
-  Une itération = une issue. Ouvre la pull request de #$numero vers \`sandcastle\`,
+  Une itération = une issue. Ouvre la pull request de #$numero vers \`develop\`,
   fusionne-la, et laisse l'itération suivante prendre $autre sur sa propre branche.
 
 AIDE

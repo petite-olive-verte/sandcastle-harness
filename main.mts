@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { run, claudeCode } from "@ai-hero/sandcastle";
 import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
@@ -33,24 +34,53 @@ function verifieLesSecrets() {
   }
 }
 
+// La stratégie `branch` fait tourner l'agent dans un worktree sous
+// .sandcastle/worktrees/, et git refuse de sortir la même branche dans deux
+// worktrees à la fois. Si l'hôte a `develop` sous la main, le run échoue — après
+// avoir démarré le sandbox, sur un message en anglais qui parle de HEAD ambiguë.
+// On le dit ici, avant.
+function verifieLaBrancheHote() {
+  let branche = "";
+  try {
+    branche = execFileSync("git", ["branch", "--show-current"], {
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    return; // pas un dépôt git : sandcastle le dira mieux que nous
+  }
+
+  if (branche === "develop") {
+    throw new Error(
+      "L'hôte est sur `develop`, et c'est la branche que le run doit sortir dans son worktree.\n" +
+        "  git switch main   (puis relance)\n" +
+        "  Le run travaille sur `develop` de son côté ; ton arbre de travail n'est pas touché.",
+    );
+  }
+}
+
 verifieLesSecrets();
+verifieLaBrancheHote();
 
 // Boucle simple : un agent prend les issues « Sandcastle » ouvertes une par une.
 // Lancer avec : npm run sandcastle
 //
 // Pour chacune il déplace la carte du tableau de projet, ouvre une branche liée à
 // l'issue (`gh issue develop`), pousse une PR qui porte « Closes #n » et la fusionne
-// dans `sandcastle` si les vérifications passent, puis pose la carte en « sandcastle-done ».
-// Le tableau : https://github.com/users/petite-olive-verte/projects/5
+// dans `develop` si les vérifications passent, puis pose la carte en « Done » et
+// enchaîne le ticket suivant. Le tableau :
+// https://github.com/users/petite-olive-verte/projects/5
 //
 // Les branches longues, de la plus exposée à la moins relue :
 //
-//   main       ← la production. Ne bouge que par une fusion de `develop`.
-//   develop    ← l'intégration relue. Ne bouge que par une fusion de `sandcastle`,
-//                et cette fusion-là est le geste d'un humain, jamais de l'agent.
-//   sandcastle ← ce que l'agent a produit. N'avance que par la fusion d'une PR
-//                d'issue, jamais par un push direct.
+//   main    ← la production, branche par défaut. Ne bouge que par une fusion de
+//             `develop`, et cette fusion-là est le geste d'un humain.
+//   develop ← l'intégration : ce que l'agent a produit. N'avance que par la fusion
+//             d'une PR d'issue, jamais par un push direct.
 //   <n>-mvp-XX-slug ← une issue, une branche, une PR.
+//
+// Pas de branche d'attente entre les deux : l'agent développe en continu sur
+// `develop`, ticket après ticket, sans qu'une relecture humaine ait à s'intercaler.
+// La relecture se fait sur `develop` → `main`, quand ça arrange le porteur du projet.
 //
 // Le plan de ce qu'il y a à construire vit dans doc/13-tickets.md ; les issues
 // GitHub en sont la projection, et le tableau de projet leur miroir.
@@ -72,14 +102,14 @@ await run({
   // Une itération = une issue. Monter ce nombre pour enchaîner plus de tickets.
   maxIterations: 3,
 
-  // L'agent travaille depuis `sandcastle` et n'y committe jamais : il en tire une
-  // branche par issue, et c'est la fusion de la PR qui fait avancer `sandcastle`.
+  // L'agent travaille depuis `develop` et n'y committe jamais : il en tire une
+  // branche par issue, et c'est la fusion de la PR qui fait avancer `develop`.
   //
   // Pas de `merge-to-head` : il ramènerait le travail sur la branche que l'hôte a
   // sous la main — donc, un jour, sur `main` sans relecture. Ici le run ne touche
-  // qu'à `sandcastle`, que l'humain relit avant de la fusionner dans `develop`.
+  // qu'à `develop`, que l'humain relit avant de la fusionner dans `main`.
   // Le worktree est réutilisé d'un run à l'autre et avancé depuis `origin`.
-  branchStrategy: { type: "branch", branch: "sandcastle", baseBranch: "origin/sandcastle" },
+  branchStrategy: { type: "branch", branch: "develop", baseBranch: "origin/develop" },
 
   hooks: {
     sandbox: {
@@ -102,7 +132,7 @@ await run({
         // (commits sur sa branche de départ, tickets enchaînés sur la branche
         // du précédent) : ces hooks refusent un commit hors branche d'issue,
         // un message qui cite une autre issue que celle de la branche, et tout
-        // push direct sur `main`. Cf. .sandcastle/git-hooks/.
+        // push direct sur `develop` ou `main`. Cf. .sandcastle/git-hooks/.
         //
         // On les copie **hors du dépôt** avant de brancher `core.hooksPath`
         // dessus : l'agent change de branche à chaque itération, et des hooks

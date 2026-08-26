@@ -29,7 +29,7 @@ où en est la semaine. Tu le tiens à jour avec `.sandcastle/bin/projet` (voir p
 
 !`echo "Branche courante : $(git branch --show-current)"; echo; echo "Fichiers modifiés non committés :"; git status --short | head -20 | sed 's/^/  /'; echo`
 
-Une itération démarre **sur `sandcastle`**, sans modification en cours. Si la
+Une itération démarre **sur `develop`**, sans modification en cours. Si la
 branche courante est une branche d'issue, ou si des fichiers sont modifiés, c'est
 qu'une itération précédente s'est arrêtée en route : va au § « Reprendre une
 itération interrompue » avant de prendre quoi que ce soit.
@@ -38,8 +38,10 @@ itération interrompue » avant de prendre quoi que ce soit.
 
 !`gh pr list --state open --json number,title,headRefName --jq '.[] | "#\(.number)  \(.headRefName)  \(.title)"'`
 
-Elles attendent une relecture ou une fusion. Leur issue est déjà retirée de la
-liste ci-dessus (`-linked:pr`) : tu n'y touches pas.
+Une PR ouverte, c'est une itération qui n'est pas allée jusqu'à la fusion. Son
+issue est déjà retirée de la liste ci-dessus (`-linked:pr`) : tu ne reprends pas le
+ticket depuis zéro. Si c'est **ta** PR, restée ouverte parce que tu t'es arrêté en
+route, va au § « Reprendre une itération interrompue » et finis-la.
 
 # Ta mission
 
@@ -47,7 +49,7 @@ Tu construis **BetClash** : une plateforme web de tournoi entre amis (duels, éq
 paris à cotes mutuelles en jetons virtuels). Premier évènement : l'Olympiade de
 l'adresse, 10 & 11 octobre 2026. La date est ferme.
 
-Tu pars de la branche `sandcastle`, et c'est à elle que tu compares tes diffs.
+Tu pars de la branche `develop`, et c'est à elle que tu compares tes diffs.
 
 ## La documentation fait autorité
 
@@ -104,20 +106,21 @@ Trois outils, à utiliser au fil de l'eau — jamais tous en bloc à la fin.
 |---|---|
 | `In Progress` | dès que tu prends le ticket, **avant** d'explorer |
 | `In pause` | tu es bloqué, ou ta PR n'est pas fusionnable |
-| `sandcastle-done` | ta PR est fusionnée dans `sandcastle` — le ticket attend la relecture d'un humain. Pose aussi le label `sandcastle-done` sur l'issue |
-| `Review` | **pas à toi.** Un humain a pris le lot en relecture |
-| `Done` | **pas à toi non plus**, sauf rattrapage : l'issue est fermée, donc le travail est arrivé sur `main` |
+| `Done` | ta PR est fusionnée dans `develop` — le ticket est fini de ton côté |
+| `Review` | **pas à toi.** Un humain a pris `develop` en relecture avant `main` |
 
 L'issue est ajoutée au projet si elle n'y figurait pas.
 
-**Ton travail s'arrête à `sandcastle-done`.** Après, c'est un humain qui relit, fusionne
-`sandcastle` dans `develop`, puis `develop` dans `main` — et c'est cette dernière fusion
-qui ferme l'issue. Tu ne poses `Done` que sur une issue **déjà fermée** dont la carte a
-été oubliée derrière (étape 0 du déroulé). Tu ne poses jamais `Review`.
+**Tu ne t'arrêtes pas après un ticket fusionné.** La carte passe en `Done` et tu rends
+la main ; la boucle enchaîne aussitôt une itération neuve sur le ticket suivant. Aucune
+relecture humaine ne s'intercale : elle se fait plus tard, sur `develop` → `main`.
+
+Une carte en `Done` dit « c'est dans `develop` », pas « c'est en production ». L'issue,
+elle, reste ouverte jusqu'à ce que le commit atteigne `main` : GitHub n'honore les
+`Closes #n` que sur la branche par défaut. Tu ne la fermes pas à la main.
 
 Si tu ne peux pas fusionner ta PR (checks rouges, conflit, permission refusée), la
-carte va en `In pause`, pas en `sandcastle-done` : cette colonne veut dire « le code
-est dans `sandcastle`, la balle est chez l'humain ».
+carte va en `In pause`, pas en `Done`.
 
 ## Les commentaires d'issue
 
@@ -141,20 +144,19 @@ Les branches longues, de la moins relue à la plus exposée :
 
 | Branche | Ce que c'est | Comment elle avance |
 |---|---|---|
-| `sandcastle` | ce que tu as produit, en attente de relecture | la fusion d'une PR d'issue — la tienne |
-| `develop` | l'intégration relue | un humain y fusionne `sandcastle` |
-| `main` | la production | un humain y fusionne `develop` |
+| `develop` | l'intégration : ce que tu as produit, ticket après ticket | la fusion d'une PR d'issue — la tienne |
+| `main` | la production, branche par défaut | un humain y fusionne `develop` |
 
-**Tu t'arrêtes à `sandcastle`.** Tu n'ouvres pas de PR vers `develop` ni vers `main`,
-tu n'y pousses rien, tu ne les fusionnes pas. C'est la relecture humaine, et c'est
-tout l'intérêt d'avoir une branche d'intégration : ce que tu écris ne peut pas
-atteindre `develop` sans que quelqu'un l'ait lu.
+**Tu t'arrêtes à `develop`.** Tu y fusionnes tes PR d'issue, une par une, sans attendre
+personne — mais tu n'ouvres pas de PR vers `main`, tu n'y pousses rien, tu ne la
+fusionnes pas. C'est le seul point de relecture humaine, et il suffit : ce que tu écris
+ne peut pas atteindre la production sans que quelqu'un l'ait lu.
 
 La branche d'issue se crée **par `gh issue develop`** : c'est ce qui l'inscrit dans
 l'encart « Development » de l'issue. Un `git switch -c` ordinaire ne lie rien.
 
 ```bash
-gh issue develop <numéro> --base sandcastle --name <numéro>-mvp-XX-un-slug-court --checkout
+gh issue develop <numéro> --base develop --name <numéro>-mvp-XX-un-slug-court --checkout
 ```
 
 Le nom **commence par le numéro de l'issue** : `2-mvp-01-squelette-symfony`. Ce n'est
@@ -166,9 +168,9 @@ fait apparaître dans l'encart « Development ». Pas dans le titre, GitHub n'y 
 pas.
 
 Ce `Closes #<numéro>` ne ferme rien tout de suite : GitHub ne ferme une issue que
-lorsque la référence atteint la branche par défaut, donc `main`. Ta PR vise
-`sandcastle` ; l'issue se fermera quand un humain aura fait remonter le travail.
-C'est pour ça que la même mention doit voyager avec le commit — voir l'étape 9.
+lorsque la référence atteint la branche par défaut, donc `main`. Ta PR vise `develop` ;
+l'issue se fermera quand un humain aura fait remonter le travail. C'est pour ça que la
+même mention doit voyager avec le commit — voir l'étape 9.
 
 ## Les garde-fous
 
@@ -177,10 +179,10 @@ refusent :
 
 | Ce qu'ils refusent | Ce qu'il faut faire à la place |
 |---|---|
-| un commit sur `sandcastle`, `develop`, `main`, ou en HEAD détachée | `git stash -u`, ouvrir la branche d'issue, `git stash pop` |
+| un commit sur `develop`, `main`, ou en HEAD détachée | `git stash -u`, ouvrir la branche d'issue, `git stash pop` |
 | un commit sur une branche qui ne commence pas par `<numéro>-` | renommer la branche, ou la recréer par `gh issue develop` |
 | un message de commit qui ne cite pas le `#<numéro>` de sa branche | mettre `Closes #<numéro>` dans le corps |
-| un `git push` vers `sandcastle`, `develop` ou `main` | passer par `gh pr create` puis `gh pr merge --squash` |
+| un `git push` vers `develop` ou `main` | passer par `gh pr create` puis `gh pr merge --squash` |
 
 Ils sont là parce que le travail est arrivé plusieurs fois sur une branche longue sans
 branche liée ni PR — donc intraçable depuis l'issue, et non relu. Un refus n'est pas un
@@ -192,24 +194,14 @@ mets la carte en « In pause ».
 
 # Déroulé d'une itération
 
-0. **Rattraper le tableau** — une carte en `sandcastle-done` ou en `Review` dont
-   l'issue est **fermée** a été relue et fusionnée jusqu'à `main` depuis ton dernier
-   passage :
-   ```bash
-   .sandcastle/bin/projet statut <numéro> "Done"
-   gh issue edit <numéro> --remove-label sandcastle-done
-   ```
-   C'est le seul cas où tu poses `Done`. Le label part avec, pour que
-   `label:sandcastle-done` reste la file de ce qui attend une relecture. Rien à
-   rattraper ? Passe.
 1. **Prendre** — choisis l'issue, puis `projet statut <numéro> "In Progress"`.
    Repars de la cible fraîche :
    ```bash
    git fetch origin
-   gh issue develop <numéro> --base sandcastle --name <numéro>-mvp-XX-un-slug-court --checkout
+   gh issue develop <numéro> --base develop --name <numéro>-mvp-XX-un-slug-court --checkout
    git branch --show-current    # doit afficher <numéro>-mvp-XX-…, sinon arrête-toi
    ```
-   La branche part d'`origin/sandcastle`, donc du travail déjà fusionné par les
+   La branche part d'`origin/develop`, donc du travail déjà fusionné par les
    itérations précédentes. **Rien ne s'écrit avant que cette branche existe** : pas un
    fichier, pas une commande `composer`.
 2. **Explorer** — lis l'issue, puis les documents `doc/` cités plus haut, puis les
@@ -244,14 +236,14 @@ mets la carte en « In pause ».
    commence par `Closes #<numéro>` puis dit **ce qui a été fait**, **ce qui a été
    décidé** et **comment ç'a été vérifié** (la sortie de cs / stan / phpunit).
    ```bash
-   gh pr create --base sandcastle --head <numéro>-mvp-XX-un-slug-court --title "…" --body "…"
+   gh pr create --base develop --head <numéro>-mvp-XX-un-slug-court --title "…" --body "…"
    ```
-   `--base sandcastle`, jamais `develop` ni `main` : ta PR s'arrête à l'intégration.
+   `--base develop`, jamais `main` : ta PR s'arrête à l'intégration.
 
    Une branche poussée sans PR est un cul-de-sac : l'issue reste ouverte, le tableau
    ment, et l'itération suivante recommencera le ticket. **Ouvre la PR même si tu ne
    peux pas la fusionner.**
-9. **Fusionner dans `sandcastle`** — si les trois vérifications de l'étape 5 sont
+9. **Fusionner dans `develop`** — si les trois vérifications de l'étape 5 sont
    vertes :
    ```bash
    gh pr merge --squash --delete-branch \
@@ -259,17 +251,14 @@ mets la carte en « In pause ».
    ```
    `--subject` et `--body` sont explicites à dessein : le squash réécrit le message, et
    sans eux le `Closes #<numéro>` disparaîtrait du commit. C'est lui qui fermera
-   l'issue quand un humain aura fait remonter `sandcastle` jusqu'à `main`.
+   l'issue quand un humain aura fait remonter `develop` jusqu'à `main`.
 
-   Puis pose les deux marques qui disent « c'est chez l'humain » :
+   Puis pose la carte :
    ```bash
-   .sandcastle/bin/projet statut <numéro> "sandcastle-done"
-   gh issue edit <numéro> --add-label sandcastle-done
+   .sandcastle/bin/projet statut <numéro> "Done"
    ```
-   La colonne se lit sur le tableau, le label se lit dans la liste d'issues et se
-   filtre (`label:sandcastle-done`) : les deux disent la même chose à deux endroits où
-   le porteur du projet regarde. **Ni `Review` ni `Done`** — ce n'est pas toi qui
-   décides que c'est relu.
+   Tu n'attends l'accord de personne pour ça, et tu ne fermes pas l'issue à la main :
+   le `Closes #<numéro>` du commit s'en chargera en arrivant sur `main`.
 
    Si la fusion échoue (conflit, check rouge, permission refusée) : laisse la PR
    ouverte, `projet statut <numéro> "In pause"`, et explique en commentaire d'issue ce
@@ -277,19 +266,21 @@ mets la carte en « In pause ».
 10. **Reposer la branche de travail** — pour que l'itération suivante parte du
     travail fusionné :
     ```bash
-    git switch sandcastle
-    git fetch origin && git merge --ff-only origin/sandcastle
+    git switch develop
+    git fetch origin && git merge --ff-only origin/develop
     ```
-    Tu ne pousses pas `sandcastle` : elle vient d'avancer côté GitHub par la fusion de
+    Tu ne pousses pas `develop` : elle vient d'avancer côté GitHub par la fusion de
     ta PR, tu ne fais que la rattraper en local.
-11. **T'arrêter.** L'itération est terminée : rends la main sans prendre d'autre
-    ticket. La boucle relance une itération neuve, qui relit les issues, le tableau
-    et les PR à jour — et c'est elle qui prendra le ticket suivant.
+11. **Rendre la main.** L'itération est terminée : ne prends pas un autre ticket dans
+    la foulée — c'est ainsi que le travail finit par s'empiler sur une seule branche.
+    La boucle relance aussitôt une itération neuve, qui relit les issues, le tableau et
+    les PR à jour, et c'est elle qui prendra le ticket suivant. Tu ne t'arrêtes pas
+    pour attendre quoi que ce soit : tant qu'il reste des issues, ça continue.
 
 ## Reprendre une itération interrompue
 
 Le bloc « Où tu en es » te dit sur quelle branche tu démarres. Si ce n'est pas
-`sandcastle`, une itération précédente s'est arrêtée en route. **Tu la termines avant
+`develop`, une itération précédente s'est arrêtée en route. **Tu la termines avant
 de prendre un nouveau ticket** — c'est le ticket de cette branche que tu finis, pas un
 autre.
 
@@ -298,7 +289,7 @@ autre.
 | des modifications non committées sur une branche `<numéro>-…` | reprends le déroulé à l'étape 5 (vérifier), pour l'issue `<numéro>` |
 | une branche `<numéro>-…` committée et poussée, sans PR | reprends à l'étape 8 (ouvrir la PR) |
 | une PR déjà ouverte pour cette branche | reprends à l'étape 9 (fusionner, ou « In pause ») |
-| des modifications non committées sur `sandcastle`, `develop` ou `main` | `git stash -u`, ouvre la branche d'issue par `gh issue develop`, puis `git stash pop` |
+| des modifications non committées sur `develop` ou `main` | `git stash -u`, ouvre la branche d'issue par `gh issue develop`, puis `git stash pop` |
 
 Une branche d'issue existe déjà ? `gh issue develop <numéro> --checkout` la reprend,
 sans `--name` ni `--base`.
@@ -311,12 +302,13 @@ sans `--name` ni `--base`.
 - **Aucun code n'existe hors d'une branche d'issue**, et aucune branche d'issue ne
   vaut sans sa PR. Une branche poussée sans PR, ou une PR sans `Closes #<numéro>`,
   c'est du travail perdu de vue.
-- **Tu t'arrêtes à `sandcastle`.** Tu ne fusionnes pas `sandcastle` dans `develop`, tu
-  n'ouvres pas de PR vers `develop` ou `main`, tu ne les modifies pas. C'est le geste
-  d'un humain, et il vient après ta relecture — pas avant.
+- **Tu t'arrêtes à `develop`.** Tu y fusionnes tes PR d'issue sans attendre personne,
+  mais tu ne fusionnes pas `develop` dans `main`, tu n'ouvres pas de PR vers `main`, tu
+  ne la modifies pas. C'est le geste d'un humain, et lui seul.
 - Ne fusionne pas une PR dont les vérifications ne sont pas vertes.
-- Ne ferme jamais une issue à la main : le `Closes #<numéro>` de ton commit s'en
-  charge, le jour où un humain fera remonter le travail jusqu'à `main`. Une issue
+- Ne ferme jamais une issue à la main, même après avoir fusionné : le `Closes
+  #<numéro>` de ton commit s'en charge, le jour où un humain fera remonter `develop`
+  jusqu'à `main`. Une issue
   fermée sans PR fusionnée est une issue dont on a perdu la trace du code.
 - Pas de code commenté ni de `TODO` dans un commit.
 - Respecte le vocabulaire de `doc/12-glossaire.md` : les noms de classes, de tables et

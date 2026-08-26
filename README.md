@@ -125,9 +125,11 @@ le tableau reste figé. `.env.example` détaille les permissions d'un jeton fine
 
 ## Ce qu'un agent ne fera pas tout seul
 
-- **Les écrans fidèles aux maquettes.** Le conteneur n'a pas le MCP Claude Design : dépose
-  le canvas dans `design/` avant de lui confier un ticket d'écran. Voir
-  [`doc/15-maquettes.md`](../doc/15-maquettes.md).
+- **Redessiner.** Le conteneur n'a pas le MCP Claude Design. Les canvas sont commités dans
+  [`design/`](../design/) et l'agent les lit — mais il ne peut pas en produire de nouveaux.
+  Un écran qui n'a pas d'artboard, il l'inventera. Voir [`design/README.md`](../design/README.md)
+  pour la table artboard → ticket, et [`doc/15-maquettes.md`](../doc/15-maquettes.md) pour
+  les règles du système.
 - **MVP-27** (#28) — la répétition avec cinq téléphones réels. Rien à automatiser : le
   label `Sandcastle` lui a été retiré.
 - **MVP-25** (#26) — l'agent peut écrire le `Dockerfile` et le `compose.prod.yaml`, mais

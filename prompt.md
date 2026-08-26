@@ -52,6 +52,7 @@ Avant d'écrire la moindre ligne, lis ce qui concerne ton ticket dans `doc/` :
 | `doc/10-securite.md` | Autorisations, anti-triche |
 | `doc/12-glossaire.md` | Le vocabulaire à employer dans le code |
 | `doc/14-design-brief.md` | Tokens et registres visuels, si tu touches à une vue |
+| `doc/15-maquettes.md` + `design/README.md` | **Avant tout écran.** Quel artboard de `design/*.dc.html` répond à ton ticket, et ce qu'on en reprend |
 
 **En cas de divergence entre `doc/13-tickets.md` (le MVP) et les documents 01 → 12
 (la cible), le MVP gagne** — jusqu'au 11 octobre 2026.

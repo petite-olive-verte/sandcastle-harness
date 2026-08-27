@@ -50,9 +50,13 @@ Une itération, vue de GitHub :
 |---|---|
 | L'agent prend le ticket | la carte passe en **In Progress** sur le [tableau](https://github.com/users/petite-olive-verte/projects/5) |
 | Il ouvre sa branche | `gh issue develop --base develop` → `2-mvp-01-squelette-symfony` apparaît dans l'encart « Development » de l'issue |
-| Il code, teste, committe | un commit, message en français, `Closes #<numéro>` |
-| Il note ce qui compte | commentaire d'issue : écarts à la doc, arbitrages, restes à faire |
-| Il ouvre la PR | `--base develop`, corps en `Closes #<numéro>`, donc PR ↔ issue liées |
+| Il se fait griller | un sous-agent adversarial attaque le ticket ; rien n'en sort sur GitHub, mais les décisions passent dans la spec |
+| Il écrit la spec | commentaire d'issue : problème, solution, récits, décisions, **seams de test**, hors-périmètre |
+| Il déclare ses angles morts | second commentaire « À trancher par un humain » — les hypothèses que `doc/` ne couvrait pas |
+| Il code en TDD | rouge → vert, aux seams que la spec a nommés, une tranche verticale à la fois |
+| Il se fait relire | deux sous-agents parallèles, axes **Standards** et **Spec** ; l'axe Spec peut le renvoyer coder, deux fois au plus |
+| Il committe | un commit, message en français, `Closes #<numéro>` |
+| Il ouvre la PR | `--base develop`, corps en `Closes #<numéro>` + le verdict des deux axes, donc PR ↔ issue liées |
 | Les vérifications passent | `gh pr merge --squash` dans `develop` → carte en **Done**, et l'itération suivante démarre sur le ticket d'après |
 | Elles ne passent pas | la PR reste ouverte, carte en **In pause**, le pourquoi en commentaire |
 | Il est bloqué | carte en **In pause**, commentaire, et l'itération s'arrête là — le ticket suivant est pour l'itération suivante |
@@ -67,8 +71,32 @@ si elle est encore ouverte. C'est ce qui évite qu'une PR en attente de relectur
 refaite à l'itération suivante.
 
 `prompt.md` est ce que l'agent reçoit. Il y trouve la table des documents `doc/` à lire
-selon le ticket, le déroulé attendu (RGR : rouge → vert → refactor) et les règles du dépôt.
+selon le ticket, le déroulé attendu en onze étapes, et les règles du dépôt.
 **C'est le fichier à ajuster quand l'agent dérive** — pas le code.
+
+## Les skills
+
+Le déroulé n'est plus « code, teste, committe ». Quatre skills, commitées dans
+[`.claude/skills/`](../.claude/skills/), portent chacune une étape :
+`griller-le-ticket`, `rediger-la-spec`, `tdd`, `revue-de-code`. Le prompt dit
+**quand** les invoquer ; elles disent **comment**.
+
+Elles sont commitées à dessein : le conteneur bind-monte un worktree git, qui ne
+contient que les fichiers suivis. Une skill non commitée n'existe pas pour l'agent.
+
+Elles viennent des [skills de Matt Pocock](https://github.com/mattpocock/skills)
+(MIT), adaptées sur un point : les originales attendent qu'un humain réponde,
+valide, confirme — et le conteneur n'a personne. **La spec écrite dans l'issue tient
+ce rôle.** Elle est publiée avant le premier test, elle nomme les seams, et c'est
+elle que la revue finale oppose au code. Ce qu'aucune spec ne peut couvrir part dans
+un commentaire « À trancher par un humain », séparé exprès — c'est celui-là que tu
+lis en premier.
+
+Le raisonnement complet est dans [`.claude/skills/README.md`](../.claude/skills/README.md).
+
+Ça coûte : deux sous-agents pour le grill, deux pour la revue, plus les
+allers-retours éventuels. Une itération est nettement plus longue qu'avant. Si un
+run doit être court, baisse `maxIterations` — ne rogne pas le pipeline.
 
 ## `bin/projet` — la carte du tableau
 
@@ -218,6 +246,9 @@ le tableau reste figé. `.env.example` détaille les permissions d'un jeton fine
 | Remettre un point d'arrêt avant `develop` | rouvrir une branche d'attente : même triplet que ci-dessus, `develop` → la nouvelle |
 | Réduire le coût d'une session | `claudeCode("claude-sonnet-5")` dans `main.mts` |
 | Changer ce que l'agent lit ou vérifie | `prompt.md` |
+| Changer sa méthode de conception ou de test | `.claude/skills/` — le prompt dit quand, les skills disent comment |
+| Rendre la revue non bloquante | la section « Ce que la revue déclenche » de `.claude/skills/revue-de-code/SKILL.md` **et** l'étape 6 de `prompt.md` |
+| Durcir le grill (panel de lentilles) | `.claude/skills/griller-le-ticket/SKILL.md` — un sous-agent par angle, au lieu d'un seul |
 | Assouplir ou durcir le flux branche → PR | `git-hooks/` **et** `prompt.md` — les deux disent la même chose |
 | Relire chaque PR d'issue plutôt que le lot | retirer l'étape 9 de `prompt.md` — les PR restent alors ouvertes sur `develop` |
 | Restreindre les tickets pris | retirer le label `Sandcastle` des issues à mettre de côté |

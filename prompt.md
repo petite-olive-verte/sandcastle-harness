@@ -124,8 +124,13 @@ carte va en `In pause`, pas en `Done`.
 
 ## Les commentaires d'issue
 
-`gh issue comment <numéro> --body "…"`. Commente **quand il y a quelque chose à
-retenir**, pas pour annoncer que tu commences ni pour narrer ton avancement :
+Deux commentaires sont **attendus** à chaque itération, et ils viennent de l'étape 3
+du déroulé : la **spec**, et — s'il y a matière — le « À trancher par un humain ».
+Ils ne relèvent pas de la règle ci-dessous ; ils sont le contrat de l'itération.
+
+Pour tout le reste : `gh issue comment <numéro> --body "…"`. Commente **quand il y a
+quelque chose à retenir**, pas pour annoncer que tu commences ni pour narrer ton
+avancement :
 
 - un **écart à la doc** ou un arbitrage que tu as tranché seul, et sa raison
 - une **découverte** qui change la suite (une dépendance impossible, une version
@@ -192,6 +197,28 @@ incident d'outillage : c'est que tu t'apprêtais à sortir du flux. Corrige la c
 ni `HUSKY=0`. Si un hook te bloque et que tu ne vois pas pourquoi, commente l'issue et
 mets la carte en « In pause ».
 
+# Les skills du dépôt
+
+Quatre skills vivent dans `.claude/skills/`. Elles disent **comment** faire ; ce
+prompt dit **quand**. Tu les invoques nommément aux étapes indiquées ci-dessous, et
+tu suis ce qu'elles écrivent.
+
+| Skill | Quand | Ce qu'elle produit |
+|---|---|---|
+| `griller-le-ticket` | étape 2 | des décisions tranchées, et des angles morts déclarés |
+| `rediger-la-spec` | étape 3 | la spec en commentaire d'issue, seams nommés |
+| `tdd` | étape 4 | le code, une tranche verticale à la fois |
+| `revue-de-code` | étape 6 | deux rapports, dont un qui peut te renvoyer à l'étape 4 |
+
+Elles sont adaptées des skills de Matt Pocock, et l'adaptation porte sur un seul
+point : les originales attendent qu'un humain réponde, valide, confirme. Ici,
+personne ne répondra. **La spec de l'étape 3 tient ce rôle** — elle est écrite avant
+le premier test, publiée dans l'issue, et c'est elle que la revue de l'étape 6
+oppose au code. Ce que tu ne peux pas trancher seul ne se dissimule pas dedans : ça
+part dans un commentaire « À trancher par un humain », séparé exprès.
+
+Lis `.claude/skills/README.md` si tu veux le raisonnement complet.
+
 # Déroulé d'une itération
 
 1. **Prendre** — choisis l'issue, puis `projet statut <numéro> "In Progress"`.
@@ -204,25 +231,57 @@ mets la carte en « In pause ».
    La branche part d'`origin/develop`, donc du travail déjà fusionné par les
    itérations précédentes. **Rien ne s'écrit avant que cette branche existe** : pas un
    fichier, pas une commande `composer`.
-2. **Explorer** — lis l'issue, puis les documents `doc/` cités plus haut, puis les
-   fichiers source et les tests concernés. Ne code rien avant.
-3. **Planifier** — décide quoi changer et pourquoi. Le plus petit changement qui ferme
-   l'issue. Rien de plus : pas de fonctionnalité coupée par le MVP, pas d'abstraction
-   « pour plus tard ».
-4. **Exécuter** — RGR (Rouge → Vert → Refactor) : un test qui échoue d'abord, puis
-   l'implémentation qui le fait passer.
+
+2. **Griller** — invoque la skill `griller-le-ticket`.
+
+   Un sous-agent attaque le ticket, tu réponds en citant `doc/`. Tu n'écris pas une
+   ligne de code pendant ce temps : le grill sert à savoir quoi construire.
+   Il s'arrête quand le sous-agent n'a plus rien, ou au troisième tour.
+
+3. **Spécifier** — invoque la skill `rediger-la-spec`.
+
+   Elle publie la spec en commentaire de l'issue, et — s'il y a matière — un second
+   commentaire « À trancher par un humain ». La section « Décisions de test » y
+   **nomme les seams** : c'est là, et nulle part ailleurs, que l'étape suivante ira
+   les chercher.
+
+   Tu ne passes pas à l'étape 4 sans que ce commentaire existe. Une spec écrite
+   après coup pour justifier du code déjà écrit ne vaut rien.
+
+4. **Implémenter** — invoque la skill `tdd`.
+
+   Rouge → vert, une tranche verticale à la fois, aux seams que la spec a nommés.
+   Si l'implémentation révèle qu'il manque un seam, retourne éditer la spec avant
+   d'écrire le test : la revue comparera le code à ce commentaire.
    - Domaine pur (cotes, règlement, appariement) → tests unitaires, **sans base**.
    - Doctrine, contrôleurs → tests fonctionnels. Une base Postgres 16 tourne dans le
      conteneur : `DATABASE_URL="postgresql://agent@127.0.0.1:5432/betclash_test?serverVersion=16&charset=utf8"`.
+
 5. **Vérifier** — dans cet ordre, en ignorant ce qui n'existe pas encore :
    ```
    [ -x vendor/bin/php-cs-fixer ] && vendor/bin/php-cs-fixer fix --dry-run --diff
    [ -x vendor/bin/phpstan ]      && vendor/bin/phpstan analyse --memory-limit=-1
    [ -x vendor/bin/phpunit ]      && vendor/bin/phpunit
    ```
-   Tout doit passer avant de committer. Un échec, tu le corriges — tu ne le contournes
-   pas en baissant le niveau de PHPStan ni en marquant un test `skipped`.
-6. **Committer et pousser** — un seul commit. Message **en français**, à l'impératif
+   Tout doit passer avant d'aller plus loin. Un échec, tu le corriges — tu ne le
+   contournes pas en baissant le niveau de PHPStan ni en marquant un test `skipped`.
+
+6. **Relire** — invoque la skill `revue-de-code`.
+
+   Deux sous-agents en parallèle, sur l'arbre de travail comparé à `origin/develop`
+   — **avant le commit**, parce qu'une pull request ne porte qu'un seul commit ici.
+
+   **L'axe Spec bloque, l'axe Standards informe.** Une exigence manquante, partielle
+   ou mal implémentée te renvoie à l'étape 4, puis la revue rejoue. **Deux
+   allers-retours au maximum** : si un troisième serait nécessaire, arrête-toi —
+   carte en `In pause`, commentaire d'issue disant ce que la revue reproche, et
+   l'itération se termine là.
+
+   Les conclusions de l'axe Standards sont des appréciations. Tu suis celles que tu
+   juges bonnes ; celles que tu écartes partent dans le corps de la PR, avec ta
+   raison.
+
+7. **Committer et pousser** — un seul commit. Message **en français**, à l'impératif
    descriptif, à la manière du dépôt (`feat: …`, `fix: …`, `docs: …`, `chore: …`), avec
    dans le corps le ticket traité (`MVP-xx`, `Closes #<numéro>`), les décisions prises
    et leur raison, ce qui reste en suspens. `Closes` et non `refs` : la mention doit
@@ -230,11 +289,13 @@ mets la carte en « In pause ».
    ```bash
    git push -u origin <numéro>-mvp-XX-un-slug-court
    ```
-7. **Commenter** — s'il y a un écart, un arbitrage ou un reste à faire :
-   `gh issue comment <numéro> --body "…"`. Sinon, saute cette étape.
+   Si l'implémentation a fait apparaître un écart, un arbitrage ou un reste à faire
+   que la spec ne portait pas : `gh issue comment <numéro> --body "…"`.
+
 8. **Ouvrir la PR** — titre en français, même convention que le commit ; corps qui
    commence par `Closes #<numéro>` puis dit **ce qui a été fait**, **ce qui a été
-   décidé** et **comment ç'a été vérifié** (la sortie de cs / stan / phpunit).
+   décidé** et **comment ç'a été vérifié** (la sortie de cs / stan / phpunit, plus le
+   verdict des deux axes de revue en une ligne chacun).
    ```bash
    gh pr create --base develop --head <numéro>-mvp-XX-un-slug-court --title "…" --body "…"
    ```
@@ -243,8 +304,9 @@ mets la carte en « In pause ».
    Une branche poussée sans PR est un cul-de-sac : l'issue reste ouverte, le tableau
    ment, et l'itération suivante recommencera le ticket. **Ouvre la PR même si tu ne
    peux pas la fusionner.**
-9. **Fusionner dans `develop`** — si les trois vérifications de l'étape 5 sont
-   vertes :
+
+9. **Fusionner dans `develop`** — si les vérifications de l'étape 5 sont vertes et
+   que la revue de l'étape 6 ne bloque plus :
    ```bash
    gh pr merge --squash --delete-branch \
      --subject "<le titre de la PR>" --body "Closes #<numéro>"
@@ -263,6 +325,7 @@ mets la carte en « In pause ».
    Si la fusion échoue (conflit, check rouge, permission refusée) : laisse la PR
    ouverte, `projet statut <numéro> "In pause"`, et explique en commentaire d'issue ce
    qui bloque. L'itération est finie quand même.
+
 10. **Reposer la branche de travail** — pour que l'itération suivante parte du
     travail fusionné :
     ```bash
@@ -271,6 +334,7 @@ mets la carte en « In pause ».
     ```
     Tu ne pousses pas `develop` : elle vient d'avancer côté GitHub par la fusion de
     ta PR, tu ne fais que la rattraper en local.
+
 11. **Rendre la main.** L'itération est terminée : ne prends pas un autre ticket dans
     la foulée — c'est ainsi que le travail finit par s'empiler sur une seule branche.
     La boucle relance aussitôt une itération neuve, qui relit les issues, le tableau et
@@ -284,9 +348,14 @@ Le bloc « Où tu en es » te dit sur quelle branche tu démarres. Si ce n'est p
 de prendre un nouveau ticket** — c'est le ticket de cette branche que tu finis, pas un
 autre.
 
+Regarde d'abord si l'issue porte déjà un commentaire de spec
+(`gh issue view <numéro> --comments`) : c'est lui qui dit jusqu'où l'itération
+précédente était allée.
+
 | Ce que tu trouves | Ce que tu fais |
 |---|---|
-| des modifications non committées sur une branche `<numéro>-…` | reprends le déroulé à l'étape 5 (vérifier), pour l'issue `<numéro>` |
+| une branche `<numéro>-…`, **pas** de commentaire de spec | reprends à l'étape 2 : grille, spécifie ce que le code amorcé cherchait à faire, puis reprends à l'étape 4 |
+| une branche `<numéro>-…`, une spec publiée, des modifications non committées | reprends à l'étape 5 (vérifier), puis la revue |
 | une branche `<numéro>-…` committée et poussée, sans PR | reprends à l'étape 8 (ouvrir la PR) |
 | une PR déjà ouverte pour cette branche | reprends à l'étape 9 (fusionner, ou « In pause ») |
 | des modifications non committées sur `develop` ou `main` | `git stash -u`, ouvre la branche d'issue par `gh issue develop`, puis `git stash pop` |
@@ -302,6 +371,16 @@ sans `--name` ni `--base`.
 - **Aucun code n'existe hors d'une branche d'issue**, et aucune branche d'issue ne
   vaut sans sa PR. Une branche poussée sans PR, ou une PR sans `Closes #<numéro>`,
   c'est du travail perdu de vue.
+- **Aucun code ne s'écrit avant sa spec.** Le grill puis la spec viennent en premier,
+  dans cet ordre, et le commentaire de spec existe avant le premier test. Un ticket
+  qui paraît trivial mérite un grill court, pas un grill sauté : c'est justement là
+  qu'on découvre qu'il ne l'était pas.
+- **Tu ne testes qu'aux seams que la spec a nommés.** S'il en manque un, retourne
+  éditer la spec — la revue finale compare le code à ce commentaire, et une spec
+  périmée fait échouer la revue pour de mauvaises raisons.
+- **Une conclusion de l'axe Spec te renvoie au TDD**, deux fois au plus. Au
+  troisième tour, carte en `In pause` et commentaire d'issue. Les conclusions de
+  l'axe Standards ne bloquent jamais : ce sont des appréciations.
 - **Tu t'arrêtes à `develop`.** Tu y fusionnes tes PR d'issue sans attendre personne,
   mais tu ne fusionnes pas `develop` dans `main`, tu n'ouvres pas de PR vers `main`, tu
   ne la modifies pas. C'est le geste d'un humain, et lui seul.

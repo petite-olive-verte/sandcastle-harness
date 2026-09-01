@@ -21,7 +21,7 @@ refuse() {
 
   Un commit ne se pose que sur une branche d'issue, créée par :
 
-      gh issue develop <numéro> --base develop --name <numéro>-mvp-XX-un-slug-court --checkout
+      gh issue develop <numéro> --base develop --name <numéro>-un-slug-court --checkout
 
   C'est ce qui lie la branche à l'issue dans l'encart « Development ». Le
   travail rejoint ensuite \`develop\` par une pull request, et \`develop\` ne
@@ -46,5 +46,5 @@ esac
 case "$branche" in
   [0-9]*-*) ;;
   *)
-    refuse "« $branche » ne commence pas par un numéro d'issue. Nomme la branche <numéro>-mvp-XX-un-slug-court." ;;
+    refuse "« $branche » ne commence pas par un numéro d'issue. Nomme la branche <numéro>-un-slug-court." ;;
 esac

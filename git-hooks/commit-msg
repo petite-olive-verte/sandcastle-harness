@@ -2,7 +2,7 @@
 #
 # Garde-fou : un commit parle de l'issue de sa branche, et d'elle seule.
 #
-# La branche s'appelle `<numéro>-mvp-XX-slug` (c'est le nom que pose
+# La branche s'appelle `<numéro>-un-slug-court` (c'est le nom que pose
 # `gh issue develop`). Le message doit donc citer `#<numéro>` — sous la forme
 # `Closes #<numéro>` dans le corps, comme le demande .sandcastle/prompt.md. C'est
 # cette mention qui fermera l'issue le jour où le commit atteindra `main`, la

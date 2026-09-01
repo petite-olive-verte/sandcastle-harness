@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Tient à jour le tableau de projet BetClash depuis le conteneur sandcastle.
-# https://github.com/users/petite-olive-verte/projects/5
+# Tient à jour un tableau GitHub Projects v2 depuis le conteneur sandcastle.
+# Le tableau visé est décrit par `projet.env` — voir modeles/projet.env.
 #
 #   projet statut 12 "In Progress"   déplace l'issue #12 dans la colonne
 #   projet montre 12                 affiche la colonne où elle se trouve
@@ -11,22 +11,49 @@
 # L'issue est ajoutée au projet si elle n'y figure pas encore : une issue
 # traitée se retrouve donc toujours sur le tableau, même créée après coup.
 #
-# `lie` existe parce que GitHub ne pose pas ce lien tout seul chez nous : il
-# n'honore les `Closes #n` que pour une PR visant la branche par défaut, et les
-# nôtres visent `develop`. La mutation `addCloseIssueReferences` le pose à la
-# main ; le lien tient même après un `--delete-branch`, et c'est lui que le
-# tableau de projet affiche. La commande est idempotente.
+# `lie` existe parce que GitHub ne pose pas ce lien tout seul quand les PR ne
+# visent pas la branche par défaut : il n'honore les `Closes #n` que là. La
+# mutation `addCloseIssueReferences` le pose à la main ; le lien tient même
+# après un `--delete-branch`, et c'est lui que le tableau de projet affiche.
+# La commande est idempotente.
 #
 # Tout passe par `gh api graphql --jq` : ni jq ni python ne sont requis dans
 # l'image. GH_TOKEN doit porter la portée `project`, sinon l'API répond
-# « Resource not accessible by personal access token ». Cf. .env.example.
+# « Resource not accessible by personal access token ». Cf. modeles/.env.example.
 set -euo pipefail
 
-DEPOT=${PROJET_DEPOT:-petite-olive-verte/betclash}
-PROPRIETAIRE=${PROJET_PROPRIETAIRE:-petite-olive-verte}
-NUMERO=${PROJET_NUMERO:-5}
+# La configuration du projet vit dans `projet.env`, à côté du dossier du harnais
+# — soit `<racine>/.sandcastle/projet.env` quand le harnais est monté en
+# `.sandcastle/harness/`. Un fichier plutôt que des variables d'environnement :
+# l'agent lance ce script depuis le conteneur, sans shell de connexion.
+RACINE_HARNAIS=$(cd "$(dirname "$0")/.." && pwd)
+PROJET_ENV=${PROJET_ENV:-$(dirname "$RACINE_HARNAIS")/projet.env}
+# shellcheck source=/dev/null
+[ -f "$PROJET_ENV" ] && . "$PROJET_ENV"
+
+# À défaut, le dépôt se déduit du dossier courant : un projet qui n'a rien à
+# régler n'a rien à écrire.
+DEPOT=${PROJET_DEPOT:-$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)}
+if [ -z "$DEPOT" ]; then
+  echo "projet: dépôt inconnu. Renseigne PROJET_DEPOT dans $PROJET_ENV." >&2
+  exit 1
+fi
+
+PROPRIETAIRE=${PROJET_PROPRIETAIRE:-${DEPOT%%/*}}
 CHAMP=${PROJET_CHAMP:-Status}
-PORTEUR=${PROJET_PORTEUR:-petite-olive-verte}
+# `user` ou `organization` : un projet GitHub v2 n'est pas interrogé pareil.
+PORTEE=${PROJET_PORTEE:-user}
+# Le porteur assigné aux cartes en Done. À défaut, celui à qui appartient le dépôt.
+PORTEUR=${PROJET_PORTEUR:-${DEPOT%%/*}}
+
+# Le numéro du tableau n'a pas de valeur raisonnable par défaut.
+NUMERO=${PROJET_NUMERO:-}
+if [ -z "$NUMERO" ]; then
+  echo "projet: PROJET_NUMERO manquant. C'est le numéro du tableau dans son URL :" >&2
+  echo "  https://github.com/users/$PROPRIETAIRE/projects/<numéro>" >&2
+  echo "Écris-le dans $PROJET_ENV — voir modeles/projet.env du harnais." >&2
+  exit 1
+fi
 
 PROPRIO_DEPOT=${DEPOT%%/*}
 NOM_DEPOT=${DEPOT##*/}
@@ -41,23 +68,23 @@ AIDE
   exit 64
 }
 
-REQUETE_PROJET='
-  query($proprietaire:String!, $numero:Int!, $champ:String!) {
-    user(login: $proprietaire) {
-      projectV2(number: $numero) {
+REQUETE_PROJET="
+  query(\$proprietaire:String!, \$numero:Int!, \$champ:String!) {
+    $PORTEE(login: \$proprietaire) {
+      projectV2(number: \$numero) {
         id
-        field(name: $champ) {
+        field(name: \$champ) {
           ... on ProjectV2SingleSelectField { id options { id name } }
         }
       }
     }
-  }'
+  }"
 
 # Interroge le projet et n'en garde que ce que demande le filtre jq.
 interroge_le_projet() {
   gh api graphql -f query="$REQUETE_PROJET" \
     -F proprietaire="$PROPRIETAIRE" -F numero="$NUMERO" -F champ="$CHAMP" \
-    --jq "$1"
+    --jq "${1//PORTEE/$PORTEE}"
 }
 
 REQUETE_ISSUE='
@@ -172,7 +199,7 @@ commande=${1:-}
 [ -n "$commande" ] || usage
 
 if [ "$commande" = "colonnes" ]; then
-  interroge_le_projet '.data.user.projectV2.field.options[].name'
+  interroge_le_projet '.data.PORTEE.projectV2.field.options[].name'
   exit 0
 fi
 
@@ -191,7 +218,7 @@ if [ "$commande" = "lie" ]; then
   exit $?
 fi
 
-projet=$(interroge_le_projet '.data.user.projectV2.id')
+projet=$(interroge_le_projet '.data.PORTEE.projectV2.id')
 
 case "$commande" in
   montre)
@@ -220,14 +247,14 @@ case "$commande" in
       '' | *[![:alnum:]\ -]*) usage ;;
     esac
     option=$(interroge_le_projet \
-      ".data.user.projectV2.field.options[] | select(.name == \"$colonne\") | .id")
+      ".data.PORTEE.projectV2.field.options[] | select(.name == \"$colonne\") | .id")
     if [ -z "$option" ]; then
       echo "projet: colonne « $colonne » inconnue. Colonnes possibles :" >&2
-      interroge_le_projet '.data.user.projectV2.field.options[].name' | sed 's/^/  /' >&2
+      interroge_le_projet '.data.PORTEE.projectV2.field.options[].name' | sed 's/^/  /' >&2
       exit 1
     fi
     carte=$(trouve_la_carte "$issue" "$projet" creer)
-    champ=$(interroge_le_projet '.data.user.projectV2.field.id')
+    champ=$(interroge_le_projet '.data.PORTEE.projectV2.field.id')
     gh api graphql -f query='
       mutation($projet:ID!, $carte:ID!, $champ:ID!, $option:String!) {
         updateProjectV2ItemFieldValue(input: {

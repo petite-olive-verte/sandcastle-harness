@@ -1,159 +1,156 @@
-# Agents sandcastle sur BetClash
+# sandcastle-harness
 
 [sandcastle](https://github.com/mattpocock/sandcastle) fait tourner un agent Claude Code
-dans un conteneur isolé. Ici il travaille depuis la branche d'intégration `develop`, où il
-fusionne ses tickets **un par un, en continu, sans attendre de relecture** — et **rien de
-ce qu'il produit n'atteint `main` sans qu'un humain l'ait relu**.
+dans un conteneur isolé. Il ne dit rien de ce que l'agent doit faire de son travail — et
+laissé à lui-même, l'agent committe sur la branche où il a démarré, enchaîne le ticket
+suivant sans changer de branche, et laisse derrière lui du code qu'aucune issue ne
+désigne.
 
-```bash
-git switch main      # l'hôte ne doit pas avoir `develop` sous la main
-npm run sandcastle
-```
+Ce dépôt est la couche qui manque : **un flux `issue → branche → PR → tableau`, rendu
+impossible à quitter**. Trois hooks git qui refusent la dérive plutôt que de la
+déconseiller, un CLI pour tenir un tableau GitHub Projects depuis le conteneur, et un
+prompt d'itération à trous.
 
-Pourquoi `git switch main` d'abord : le run sort `develop` dans un worktree sous
-`.sandcastle/worktrees/`, et git refuse de sortir la même branche deux fois. `main.mts`
-le vérifie avant de démarrer le conteneur et te le dit en une ligne. Ton arbre de travail
-n'est jamais touché par un run.
+Il est extrait d'un projet réel — [BetClash](https://github.com/petite-olive-verte/betclash),
+dont l'instance complète est dans [`exemples/betclash/`](exemples/betclash/) — et
+l'historique de ce dépôt est celui de ce dossier-là.
 
-## Les branches
+## Le flux qu'il impose
 
 | Branche | Ce que c'est | Comment elle avance |
 |---|---|---|
-| `<n>-mvp-XX-slug` | une issue, une branche, une PR | l'agent y committe, une fois |
+| `<n>-slug` | une issue, une branche, une PR | l'agent y committe, une fois |
 | `develop` | l'intégration : ce que l'agent a produit | la fusion d'une PR d'issue, par l'agent |
-| `main` | la production, branche par défaut | **toi**, quand tu fusionnes `develop` |
+| `main` | la production, branche par défaut | **un humain**, quand il fusionne `develop` |
 
-L'agent s'arrête à `develop`. Il y fusionne chaque PR d'issue dès qu'elle est verte, puis
-enchaîne le ticket suivant : **aucune relecture ne s'intercale entre deux tickets**. Il
-n'ouvre pas de PR vers `main`, ne pousse directement sur aucune des deux branches longues,
-et ne pose jamais une carte en `Review`.
+L'agent s'arrête à `develop`. Il y fusionne chaque PR dès qu'elle est verte, puis
+enchaîne — aucune relecture ne s'intercale entre deux tickets. Le point de relecture qui
+compte est `develop → main`, et il reste humain.
 
-Il n'y a pas de branche d'attente entre `develop` et l'agent. Il y en a eu une —
-`sandcastle` — et elle a été retirée : elle imposait un geste humain entre chaque lot,
-alors que le point de relecture qui compte est `develop` → `main`.
+Conséquence à connaître : **les issues ne se ferment pas à la fusion**. GitHub n'honore
+les `Closes #n` que sur la branche par défaut. La mention voyage dans le message de
+commit et ferme l'issue le jour où elle atteint `main`. Une carte en `Done` avec une
+issue encore ouverte est donc l'état normal — elle dit « c'est dans `develop` », pas
+« c'est en production ».
 
-Les issues, elles, ne se ferment qu'en arrivant sur `main` : GitHub n'honore les
-`Closes #n` que sur la branche par défaut. D'où le `gh pr merge --squash --body
-"Closes #n"` de l'agent — la mention reste dans le commit et voyage avec lui jusqu'à
-`main`, où elle ferme l'issue. Une carte en **Done** avec une issue encore ouverte est
-donc normale : elle dit « c'est dans `develop` », pas « c'est en production ».
+## Ce qu'il y a dedans
 
-## Ce qu'il fait
-
-`main.mts` lance une **boucle simple** : à chaque itération l'agent lit les issues ouvertes
-portant le label `Sandcastle`, en prend **une**, et la mène jusqu'au bout. Trois itérations
-par défaut (`maxIterations`).
-
-Une itération, vue de GitHub :
-
-| Étape | Trace laissée |
-|---|---|
-| L'agent prend le ticket | la carte passe en **In Progress** sur le [tableau](https://github.com/users/petite-olive-verte/projects/5) |
-| Il ouvre sa branche | `gh issue develop --base develop` → `2-mvp-01-squelette-symfony` apparaît dans l'encart « Development » de l'issue |
-| Il se fait griller | un sous-agent adversarial attaque le ticket ; rien n'en sort sur GitHub, mais les décisions passent dans la spec |
-| Il écrit la spec | commentaire d'issue : problème, solution, récits, décisions, **seams de test**, hors-périmètre |
-| Il déclare ses angles morts | second commentaire « À trancher par un humain » — les hypothèses que `doc/` ne couvrait pas |
-| Il code en TDD | rouge → vert, aux seams que la spec a nommés, une tranche verticale à la fois |
-| Il se fait relire | deux sous-agents parallèles, axes **Standards** et **Spec** ; l'axe Spec peut le renvoyer coder, deux fois au plus |
-| Il committe | un commit, message en français, `Closes #<numéro>` |
-| Il ouvre la PR | `--base develop`, corps en `Closes #<numéro>` + le verdict des deux axes, donc PR ↔ issue liées |
-| Les vérifications passent | `gh pr merge --squash` dans `develop` → carte en **Done**, et l'itération suivante démarre sur le ticket d'après |
-| Elles ne passent pas | la PR reste ouverte, carte en **In pause**, le pourquoi en commentaire |
-| Il est bloqué | carte en **In pause**, commentaire, et l'itération s'arrête là — le ticket suivant est pour l'itération suivante |
-| **Toi**, quand ça t'arrange | tu relis `develop` et tu la fusionnes dans `main` ; les issues se ferment toutes seules |
-
-Les issues sont la projection de [`doc/13-tickets.md`](../doc/13-tickets.md) — le plan MVP.
-Elles sont ordonnées par dépendances : `MVP-01` avant `MVP-02`, etc. Le tableau de projet
-en est le miroir : **c'est là qu'on lit où en est la semaine**, pas dans les logs.
-
-Le prompt filtre sur `-linked:pr` : une issue qui a déjà sa PR n'est plus proposée, même
-si elle est encore ouverte. C'est ce qui évite qu'une PR en attente de relecture soit
-refaite à l'itération suivante.
-
-`prompt.md` est ce que l'agent reçoit. Il y trouve la table des documents `doc/` à lire
-selon le ticket, le déroulé attendu en onze étapes, et les règles du dépôt.
-**C'est le fichier à ajuster quand l'agent dérive** — pas le code.
-
-## Les skills
-
-Le déroulé n'est plus « code, teste, committe ». Quatre skills, commitées dans
-[`.claude/skills/`](../.claude/skills/), portent chacune une étape :
-`griller-le-ticket`, `rediger-la-spec`, `tdd`, `revue-de-code`. Le prompt dit
-**quand** les invoquer ; elles disent **comment**.
-
-Elles sont commitées à dessein : le conteneur bind-monte un worktree git, qui ne
-contient que les fichiers suivis. Une skill non commitée n'existe pas pour l'agent.
-
-Elles viennent des [skills de Matt Pocock](https://github.com/mattpocock/skills)
-(MIT), adaptées sur un point : les originales attendent qu'un humain réponde,
-valide, confirme — et le conteneur n'a personne. **La spec écrite dans l'issue tient
-ce rôle.** Elle est publiée avant le premier test, elle nomme les seams, et c'est
-elle que la revue finale oppose au code. Ce qu'aucune spec ne peut couvrir part dans
-un commentaire « À trancher par un humain », séparé exprès — c'est celui-là que tu
-lis en premier.
-
-Le raisonnement complet est dans [`.claude/skills/README.md`](../.claude/skills/README.md).
-
-Ça coûte : deux sous-agents pour le grill, deux pour la revue, plus les
-allers-retours éventuels. Une itération est nettement plus longue qu'avant. Si un
-run doit être court, baisse `maxIterations` — ne rogne pas le pipeline.
-
-## `bin/projet` — la carte du tableau
-
-Le tableau de projet n'a pas de CLI dans `gh` pour « déplace l'issue #12 en Done » : il
-faut passer par GraphQL. `bin/projet` emballe ça en une ligne, et c'est ce que le prompt
-demande à l'agent d'appeler.
-
-```bash
-.sandcastle/bin/projet statut 12 "In Progress"
-.sandcastle/bin/projet montre 12
-.sandcastle/bin/projet lie 12 75         # lie la PR #75 à l'issue #12
-.sandcastle/bin/projet colonnes          # Todo · In Progress · In pause · Done · Review
+```
+bin/projet          le CLI du tableau : statut · montre · lie · colonnes
+git-hooks/          pre-commit · commit-msg · pre-push — les garde-fous
+prompt.base.md      le prompt d'itération, à trous
+modeles/            ce que tu copies côté projet : main.mts · projet.env · .env.example
+exemples/betclash/  une instance complète et réelle : prompt · main.mts · Dockerfile
 ```
 
-`lie` est là parce que GitHub ne pose pas ce lien tout seul chez nous : il n'honore les
-`Closes #n` que pour une PR visant la branche par défaut, et les nôtres visent
-`develop`. Une carte en `Done` ne dit alors plus *par quoi* elle a été faite. `lie`
-appelle `addCloseIssueReferences`, la mutation qui remplit l'encart « Development » —
-c'est le lien que GitHub aurait posé lui-même, et il survit au `--delete-branch`. La
-commande est idempotente : rappelée sur un couple déjà lié, elle ne fait rien.
+## Installation
 
-`statut … "Done"` retrouve la PR par la convention de branche, appelle `lie`, et assigne
-l'issue au porteur du projet (`PROJET_PORTEUR`, `petite-olive-verte` par défaut) : une
-carte en `Done` sans personne dessus ne dit plus à qui revient la suite.
+Le harnais se monte en `.sandcastle/harness/`, **à côté** de ce qui est propre au projet.
+La séparation n'est pas cosmétique : avec un subtree, le dépôt distant *est* le contenu du
+dossier. Un subtree posé sur `.sandcastle/` tout entier renverrait ton `prompt.md` à
+l'amont à chaque `push`, et voudrait l'écraser à chaque `pull`.
 
-Les colonnes, et à qui appartient chacune :
+```bash
+git remote add harness https://github.com/petite-olive-verte/sandcastle-harness.git
+git subtree add --prefix=.sandcastle/harness harness main --squash
+```
 
-| Colonne | Qui la pose | Ce qu'elle dit |
-|---|---|---|
-| `Todo` | toi | le ticket attend |
-| `In Progress` | l'agent | il l'a pris |
-| `In pause` | l'agent | bloqué, ou PR non fusionnable |
-| `Done` | l'agent | fusionné dans `develop` — l'issue reste ouverte jusqu'à `main` |
-| `Review` | toi | tu as pris `develop` en relecture avant de la fusionner |
+Puis, côté projet :
 
-`Review` est après `Done` à dessein : les colonnes se lisent dans l'ordre du temps, et la
-relecture humaine vient **après** que l'agent a fusionné dans `develop`. « Done » veut dire
-« l'agent en a fini », pas « c'est en production ».
+```bash
+cp .sandcastle/harness/modeles/projet.env    .sandcastle/projet.env    # et remplis PROJET_NUMERO
+cp .sandcastle/harness/modeles/main.mts      .sandcastle/main.mts      # et remplis le dépôt, l'image, les hooks
+cp .sandcastle/harness/modeles/.env.example  .sandcastle/.env.example
+cp .sandcastle/harness/modeles/gitignore     .sandcastle/.gitignore
+cp .sandcastle/harness/prompt.base.md        .sandcastle/prompt.md     # et remplis les {{marqueurs}}
+```
 
-Une issue absente du tableau y est ajoutée au premier `statut` — un ticket créé après coup
-n'est donc jamais perdu de vue. `montre` ne modifie rien.
+Tu écris ton propre `Dockerfile` — c'est la couche qui dépend de ta pile.
+[`exemples/betclash/Dockerfile`](exemples/betclash/Dockerfile) en montre un complet
+(PHP 8.3, Composer, Postgres 16 initialisé au build sous un utilisateur non-root).
 
-Le script ne dépend que de `gh` (il utilise `gh api graphql --jq`, pas `jq`). Le projet
-visé se règle par `PROJET_NUMERO`, `PROJET_PROPRIETAIRE`, `PROJET_DEPOT`.
+L'arborescence obtenue :
 
-## `git-hooks/` — le flux branche → PR, en dur
+```
+.sandcastle/
+├── harness/        ← le subtree, partagé entre projets
+├── prompt.md       ← à toi
+├── main.mts        ← à toi
+├── Dockerfile      ← à toi
+├── projet.env      ← à toi, versionné : aucun secret
+└── .env            ← à toi, jamais versionné : les jetons
+```
 
-Le prompt a décrit ce flux dès le départ ; l'agent en est sorti quand même. Il a
-committé sur sa branche de départ, puis enchaîné le ticket suivant sur la branche du
-précédent : du code sur une branche longue sans branche liée ni pull request, et un
-tableau qui affichait « In Progress » sur un ticket déjà écrit.
+## Les marqueurs de `prompt.base.md`
 
-Trois hooks git, copiés par `onSandboxReady` hors du dépôt (`$HOME/.git-hooks-betclash`,
-puis `git config core.hooksPath`), rendent la dérive impossible plutôt que déconseillée.
-Hors du dépôt, parce que l'agent change de branche à chaque itération : des hooks restés
-dans l'arbre de travail s'évaporeraient au premier `gh issue develop` sur une base qui ne
-les porte pas encore, et le garde-fou tomberait sans bruit.
+Le prompt porte le déroulé d'une itération — prendre, griller, spécifier, implémenter,
+vérifier, relire, committer, ouvrir la PR, fusionner — et ce déroulé ne dépend pas du
+projet. Ce qui en dépend tient en douze trous :
+
+| Marqueur | Ce qu'on y met |
+|---|---|
+| `{{LABEL}}` | le label qui rend une issue prenable par l'agent (`Sandcastle` chez BetClash) |
+| `{{PROPRIETAIRE}}` · `{{DEPOT}}` · `{{PROJET_NUMERO}}` | de quoi interroger le tableau |
+| `{{MISSION}}` | ce que le projet construit, en un paragraphe, échéances comprises |
+| `{{DOCUMENTATION}}` | la table « quel fichier lire, et quand » — c'est elle qui fait autorité sur les choix |
+| `{{ORDRE_DES_TICKETS}}` | comment les tickets s'ordonnent entre eux, s'ils s'ordonnent |
+| `{{SLUG}}` · `{{EXEMPLE_BRANCHE}}` | la convention de nom après le numéro d'issue |
+| `{{STRATEGIE_DE_TEST}}` | ce qui se teste sans base, ce qui a besoin d'une, et comment l'atteindre |
+| `{{VERIFICATIONS}}` | le bloc de commandes qui doit passer avant la revue |
+| `{{SKILLS}}` | les skills du dépôt et l'étape où chacune s'invoque |
+
+Le prompt suppose quatre skills dans `.claude/skills/` — griller le ticket, rédiger la
+spec, TDD, revue de code — invoquées aux étapes 2, 3, 4 et 6. Elles ne sont pas dans ce
+dépôt : elles vivent dans le projet, et l'étape correspondante se retire si tu n'en veux
+pas. L'adaptation qui compte, si tu pars des
+[skills de Matt Pocock](https://github.com/mattpocock/skills), tient en un point : les
+originales attendent qu'un humain réponde. Ici personne ne répondra, et c'est la spec
+publiée en commentaire d'issue qui tient ce rôle — écrite avant le premier test, opposée
+au code par la revue.
+
+Les expressions `` !`…` `` en tête du prompt sont évaluées par sandcastle dans le
+conteneur au début de chaque itération : l'agent lit toujours l'état frais des issues, du
+tableau et du dépôt.
+
+## `bin/projet` — le tableau depuis le conteneur
+
+`gh` n'a pas de commande pour « déplace l'issue #12 en Done » : il faut passer par
+GraphQL. Ce script emballe ça en une ligne, sans dépendre de `jq` ni de `python` dans
+l'image.
+
+```bash
+.sandcastle/harness/bin/projet statut 12 "In Progress"
+.sandcastle/harness/bin/projet montre 12
+.sandcastle/harness/bin/projet lie 12 75      # lie la PR #75 à l'issue #12
+.sandcastle/harness/bin/projet colonnes
+```
+
+Une issue absente du tableau y est ajoutée au passage : `gh issue create` ne l'y met pas,
+et un ticket créé en cours de route se retrouverait invisible.
+
+`lie` existe parce que **GitHub ne pose pas le lien issue → PR quand la PR ne vise pas la
+branche par défaut**. La mutation `addCloseIssueReferences` le pose à la main : c'est le
+lien de l'encart « Development », celui que le tableau affiche, et il survit au
+`--delete-branch` de la fusion. `statut <n> "Done"` le fait tout seul — il retrouve la PR
+par le préfixe de branche, sinon par le `Closes #n` du corps — et assigne l'issue au
+porteur du projet. Ce que l'agent doit penser à faire, il finit par l'oublier ; on
+l'accroche donc au geste qu'il fait de toute façon.
+
+Un raté sur le lien ou l'assignation avertit sans faire échouer la commande : poser la
+carte compte plus que ses à-côtés.
+
+La configuration vit dans `.sandcastle/projet.env`, versionné et sans secret. Seul
+`PROJET_NUMERO` est obligatoire ; le dépôt se déduit de `gh repo view`, le porteur du
+propriétaire du dépôt. `PROJET_PORTEE=organization` pour un tableau d'organisation.
+
+`GH_TOKEN` doit porter la portée `project` en plus de `repo`, sinon l'API répond
+« Resource not accessible by personal access token » et le tableau reste figé pendant que
+l'agent code et ouvre ses PR.
+
+## `git-hooks/` — la dérive rendue impossible
+
+Le prompt décrivait déjà le flux ; l'agent en est sorti quand même. Trois hooks le
+rendent impossible plutôt que déconseillé :
 
 | Hook | Ce qu'il refuse |
 |---|---|
@@ -161,121 +158,48 @@ les porte pas encore, et le garde-fou tomberait sans bruit.
 | `commit-msg` | un message qui ne cite pas le `#<numéro>` porté par le nom de la branche |
 | `pre-push` | un push vers `develop` ou `main` |
 
-D'où la convention de nom : `gh issue develop <numéro> --name <numéro>-mvp-XX-slug`.
-Le numéro en tête n'est pas cosmétique, c'est la clé que lisent `commit-msg` et
-`pre-commit`. C'est ce qui attrape le cas coûteux : l'agent qui passe à MVP-02 sans
-quitter la branche de MVP-01 voit son `refs #3` refusé sur une branche `2-…`.
+D'où la convention de nom : `gh issue develop <numéro> --name <numéro>-slug`. Le numéro en
+tête est la clé que lisent `commit-msg` et `pre-commit`. C'est ce qui attrape le cas
+coûteux — l'agent qui passe au ticket suivant sans quitter la branche du précédent voit
+son `Closes #3` refusé sur une branche `2-…`.
 
-Chaque refus explique en français quoi faire à la place — le message est lu par
-l'agent, pas par un humain. Le prompt lui interdit `--no-verify`.
+`main.mts` les copie **hors du dépôt** (`$HOME/.git-hooks-agent`) avant de brancher
+`core.hooksPath` dessus. Dans l'arbre de travail ils s'évaporeraient au premier
+`gh issue develop` sur une base qui ne les porte pas encore, et le garde-fou tomberait
+sans bruit.
 
-Les hooks ne s'appliquent **que dans le conteneur** : rien n'est posé sur le dépôt de
-l'hôte. Pour les essayer :
-
-```bash
-git -c core.hooksPath=.sandcastle/git-hooks commit -m "…"
-```
-
-## Après un run — ce qu'il te reste à faire
-
-L'agent a fusionné ses PR dans `origin/develop` et posé ses cartes en **Done**. Rien n'a
-bougé sur `main` : c'est ton tour, quand ça t'arrange — l'agent n'attend pas après toi
-pour continuer.
+Chaque refus explique en français quoi faire à la place : le message est lu par l'agent,
+pas par un humain. Rien n'est posé sur le dépôt de l'hôte — les hooks ne s'appliquent que
+dans le conteneur. Pour les essayer :
 
 ```bash
-git fetch origin
-git log --oneline origin/main..origin/develop           # ce qu'il a produit
-gh pr create --base main --head develop --title "…" --body "…"
+git -c core.hooksPath=.sandcastle/harness/git-hooks commit -m "…"
 ```
 
-La file de ce qui attend ta relecture, ce sont les issues **fermées côté agent mais
-encore ouvertes** — celles dont la carte est en **Done** :
+## Suivre l'amont, et lui renvoyer tes trouvailles
+
+Tu édites les fichiers du harnais là où ils sont, dans ton projet. Ensuite :
 
 ```bash
-gh issue list --state open --search "label:Sandcastle linked:pr"
+git subtree push --prefix=.sandcastle/harness harness main    # renvoyer une amélioration
+git subtree pull --prefix=.sandcastle/harness harness main --squash   # redescendre l'amont
 ```
 
-Tu relis, tu passes les cartes en **Review** si tu veux marquer que tu t'y es mis, puis
-tu fusionnes `develop` dans `main` quand ça te va. Les `Closes #n` portés par les commits
-ferment les issues en arrivant sur `main` — tu n'as rien à reposer sur le tableau.
+Rien n'oblige les deux à rester alignés : un projet peut diverger et ne jamais remonter.
 
-Le worktree du conteneur est réutilisé d'un run à l'autre et avancé depuis `origin` :
-pas de `merge-to-head`, donc la branche que tu as sous la main sur l'hôte n'est jamais
-touchée par un run.
+## Limites connues
 
-## L'environnement
+- **`bin/projet` vise un tableau Projects v2**, pas les projets classiques. Le champ de
+  colonnes doit être un `SingleSelect` (`Status` par défaut).
+- **La branche d'intégration s'appelle `develop`**, en dur dans les trois hooks, le
+  prompt et `main.mts`. La changer, c'est changer les trois.
+- **`trouve_la_pr` prend la PR fusionnée de plus grand numéro** qui correspond à l'issue.
+  Deux PR pour un même ticket : c'est la dernière qui est liée.
+- **Juste après un `lie`, `closedByPullRequestsReferences` renvoie des liens fantômes**
+  pendant quelques secondes. Relire côté PR (`closingIssuesReferences`), qui est juste
+  tout de suite.
+- **Le prompt est en français**, l'agent y répond en français, et les hooks aussi.
 
-Le `Dockerfile` étend `node:22-bookworm` avec la stack applicative :
+## Licence
 
-| Outil | Version | Pourquoi |
-|---|---|---|
-| PHP + extensions | 8.3 (dépôt Sury) | `doc/09-ci-cd.md` §1.2 |
-| Composer | dernière | dépendances |
-| Symfony CLI | dernière | `symfony console`, serveur local |
-| PostgreSQL | 16 (dépôt PGDG) | tests fonctionnels, triggers du ledger |
-| gh | dernière | issues, branches liées, PR, tableau de projet |
-
-**Postgres tourne dans le conteneur**, pas à côté. Le cluster est initialisé au build sous
-l'utilisateur `agent` (pas de root au runtime) et démarré par le hook `onSandboxReady`.
-Deux bases sont créées : `betclash` et `betclash_test`.
-
-```
-DATABASE_URL="postgresql://agent@127.0.0.1:5432/betclash_test?serverVersion=16&charset=utf8"
-```
-
-Le même hook repasse `origin` en HTTPS et branche `gh` comme credential helper : le
-conteneur n'a pas les clés SSH de l'hôte, sans quoi l'agent lirait les issues sans jamais
-pouvoir pousser.
-
-Il n'y a **pas** de hub Mercure dans le conteneur : les tickets temps réel (MVP-05, 06, 11,
-13, 15 → 24) se vérifient en fonctionnel avec un hub espion, pas de bout en bout. La chaîne
-complète se teste à la main avec `compose.yaml` (MVP-01).
-
-Après toute modification du `Dockerfile` :
-
-```bash
-npx @ai-hero/sandcastle docker build-image
-```
-
-## Les secrets
-
-`.env` est **ignoré par git**. Il contient :
-
-| Variable | D'où elle vient |
-|---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token` sur l'hôte |
-| `GH_TOKEN` | `gh auth token` sur l'hôte — portées `repo` **et `project`** |
-
-La portée `project` n'est pas optionnelle : sans elle l'agent code et ouvre ses PR, mais
-le tableau reste figé. `.env.example` détaille les permissions d'un jeton fine-grained.
-
-## Régler le tir
-
-| Envie | Où |
-|---|---|
-| Enchaîner plus de tickets | `maxIterations` dans `main.mts` |
-| Changer la branche d'intégration | `branchStrategy` dans `main.mts`, les trois hooks, et `prompt.md` |
-| Remettre un point d'arrêt avant `develop` | rouvrir une branche d'attente : même triplet que ci-dessus, `develop` → la nouvelle |
-| Réduire le coût d'une session | `claudeCode("claude-sonnet-5")` dans `main.mts` |
-| Changer ce que l'agent lit ou vérifie | `prompt.md` |
-| Changer sa méthode de conception ou de test | `.claude/skills/` — le prompt dit quand, les skills disent comment |
-| Rendre la revue non bloquante | la section « Ce que la revue déclenche » de `.claude/skills/revue-de-code/SKILL.md` **et** l'étape 6 de `prompt.md` |
-| Durcir le grill (panel de lentilles) | `.claude/skills/griller-le-ticket/SKILL.md` — un sous-agent par angle, au lieu d'un seul |
-| Assouplir ou durcir le flux branche → PR | `git-hooks/` **et** `prompt.md` — les deux disent la même chose |
-| Relire chaque PR d'issue plutôt que le lot | retirer l'étape 9 de `prompt.md` — les PR restent alors ouvertes sur `develop` |
-| Restreindre les tickets pris | retirer le label `Sandcastle` des issues à mettre de côté |
-| Viser un autre tableau | `PROJET_NUMERO` / `PROJET_PROPRIETAIRE` |
-| Voir les logs d'un run | `.sandcastle/logs/` |
-| « Branch 'develop' is already checked out » | l'hôte est sur `develop` — `git switch main` |
-
-## Ce qu'un agent ne fera pas tout seul
-
-- **Redessiner.** Le conteneur n'a pas le MCP Claude Design. Les canvas sont commités dans
-  [`design/`](../design/) et l'agent les lit — mais il ne peut pas en produire de nouveaux.
-  Un écran qui n'a pas d'artboard, il l'inventera. Voir [`design/README.md`](../design/README.md)
-  pour la table artboard → ticket, et [`doc/15-maquettes.md`](../doc/15-maquettes.md) pour
-  les règles du système.
-- **MVP-27** (#28) — la répétition avec cinq téléphones réels. Rien à automatiser : le
-  label `Sandcastle` lui a été retiré.
-- **MVP-25** (#26) — l'agent peut écrire le `Dockerfile` et le `compose.prod.yaml`, mais
-  pas provisionner le VPS ni poser le DNS. Relis sa PR avant de la fusionner.
+MIT — voir [LICENSE](LICENSE).

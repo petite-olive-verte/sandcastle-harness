@@ -6,9 +6,15 @@
 #   projet statut 12 "In Progress"   déplace l'issue #12 dans la colonne
 #   projet montre 12                 affiche la colonne où elle se trouve
 #   projet colonnes                  liste les colonnes possibles
+#   projet lie 12 75                 note sur l'issue #12 que la PR #75 la livre
 #
 # L'issue est ajoutée au projet si elle n'y figure pas encore : une issue
 # traitée se retrouve donc toujours sur le tableau, même créée après coup.
+#
+# `lie` existe parce que GitHub perd le lien issue → PR : le « closed by » n'est
+# posé que pour une PR visant la branche par défaut, et le `--delete-branch` de
+# la fusion efface le lien « Development » qui restait. Un commentaire, lui, ne
+# s'efface pas. La commande est idempotente : rappelée, elle ne double pas.
 #
 # Tout passe par `gh api graphql --jq` : ni jq ni python ne sont requis dans
 # l'image. GH_TOKEN doit porter la portée `project`, sinon l'API répond
@@ -27,6 +33,7 @@ usage() {
   cat >&2 <<'AIDE'
 usage: projet statut <numéro d'issue> <colonne>
        projet montre <numéro d'issue>
+       projet lie <numéro d'issue> <numéro de PR>
        projet colonnes
 AIDE
   exit 64
@@ -93,6 +100,48 @@ trouve_la_carte() {
     --jq '.data.addProjectV2ItemById.item.id'
 }
 
+# Cherche la PR fusionnée qui livre l'issue : la convention de branche
+# `<numéro>-mvp-XX-slug` d'abord, le `Closes #n` du corps ensuite. Rien sur la
+# sortie standard si on ne trouve pas — l'appelant décide quoi en faire.
+trouve_la_pr() {
+  gh pr list --repo "$DEPOT" --state merged --limit 200 \
+    --json number,headRefName,body \
+    --jq "[.[] | select((.headRefName | startswith(\"$1-\")) or (.body | test(\"(?i)\\\\bcloses +#$1\\\\b\")))] | max_by(.number) | .number // empty"
+}
+
+# Pose sur l'issue le commentaire qui nomme sa PR. Idempotent : la marque HTML
+# en pied de commentaire est la clé qu'on relit.
+lie_la_pr() {
+  local issue=$1 pr=$2 marque deja titre commit corps
+  marque="<!-- sandcastle:pr-liee=$pr -->"
+
+  deja=$(gh issue view "$issue" --repo "$DEPOT" --json comments \
+    --jq "[.comments[] | select(.body | contains(\"$marque\"))] | length")
+  if [ "${deja:-0}" != "0" ]; then
+    echo "#$issue ← #$pr (déjà lié)"
+    return 0
+  fi
+
+  commit=$(gh pr view "$pr" --repo "$DEPOT" --json mergeCommit --jq '.mergeCommit.oid // ""')
+  if [ -z "$commit" ]; then
+    echo "projet: la PR #$pr n'est pas fusionnée — lie-la une fois la fusion faite" >&2
+    return 1
+  fi
+  titre=$(gh pr view "$pr" --repo "$DEPOT" --json title --jq '.title')
+
+  # Un heredoc dans $(…) dans "…" casse sur le bash 3.2 de macOS : simple variable.
+  corps="**Livrée par #$pr** — $titre
+
+Fusionnée en squash dans \`develop\`, commit [\`${commit:0:7}\`](https://github.com/$DEPOT/commit/$commit).
+
+La branche ayant été supprimée à la fusion, GitHub n'affiche plus la PR dans « Development » : ce commentaire est le lien qui reste.
+
+$marque"
+
+  gh issue comment "$issue" --repo "$DEPOT" --body "$corps" >/dev/null
+  echo "#$issue ← #$pr"
+}
+
 commande=${1:-}
 [ -n "$commande" ] || usage
 
@@ -105,6 +154,16 @@ issue=${2:-}
 case "$issue" in
   '' | *[!0-9]*) usage ;;
 esac
+
+# `lie` ne touche pas au tableau : on le traite avant d'interroger le projet.
+if [ "$commande" = "lie" ]; then
+  pr=${3:-}
+  case "$pr" in
+    '' | *[!0-9]*) usage ;;
+  esac
+  lie_la_pr "$issue" "$pr"
+  exit $?
+fi
 
 projet=$(interroge_le_projet '.data.user.projectV2.id')
 
@@ -152,6 +211,19 @@ case "$commande" in
       }' -F projet="$projet" -F carte="$carte" -F champ="$champ" -F option="$option" \
       --silent
     echo "#$issue → $colonne"
+
+    # Une carte en Done sans PR nommée est un ticket qu'on ne sait plus relier à
+    # son code. On ne compte pas sur la mémoire de l'agent : on lie ici, et on se
+    # contente d'un avertissement si la PR reste introuvable — poser la carte
+    # compte plus que le lien, et le lien se rattrape avec « projet lie ».
+    if [ "$colonne" = "Done" ]; then
+      pr=$(trouve_la_pr "$issue" || true)
+      if [ -n "$pr" ]; then
+        lie_la_pr "$issue" "$pr" || true
+      else
+        echo "projet: aucune PR fusionnée trouvée pour #$issue — appelle « projet lie $issue <PR> »" >&2
+      fi
+    fi
     ;;
 
   *) usage ;;

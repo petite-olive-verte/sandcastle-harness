@@ -107,8 +107,16 @@ demande à l'agent d'appeler.
 ```bash
 .sandcastle/bin/projet statut 12 "In Progress"
 .sandcastle/bin/projet montre 12
+.sandcastle/bin/projet lie 12 75         # note sur #12 que la PR #75 la livre
 .sandcastle/bin/projet colonnes          # Todo · In Progress · In pause · Done · Review
 ```
+
+`lie` est là parce que GitHub perd le lien issue → PR dès la fusion : le « closed by »
+n'est posé que pour une PR visant la branche par défaut, et le `--delete-branch` efface
+le lien « Development » qui restait. Une carte en `Done` ne dit alors plus *par quoi*
+elle a été faite. `lie` pose sur l'issue un commentaire qui nomme la PR et le commit de
+squash — un commentaire, ça ne s'efface pas. La commande est idempotente : rappelée sur
+un couple déjà lié, elle ne double pas.
 
 Les colonnes, et à qui appartient chacune :
 

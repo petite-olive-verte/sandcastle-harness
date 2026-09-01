@@ -99,6 +99,7 @@ Trois outils, à utiliser au fil de l'eau — jamais tous en bloc à la fin.
 ```bash
 .sandcastle/bin/projet statut <numéro> "<colonne>"   # déplace la carte
 .sandcastle/bin/projet montre <numéro>               # affiche sa colonne
+.sandcastle/bin/projet lie <numéro> <numéro de PR>   # note la PR qui livre l'issue
 .sandcastle/bin/projet colonnes                      # liste les colonnes
 ```
 
@@ -121,6 +122,24 @@ elle, reste ouverte jusqu'à ce que le commit atteigne `main` : GitHub n'honore 
 
 Si tu ne peux pas fusionner ta PR (checks rouges, conflit, permission refusée), la
 carte va en `In pause`, pas en `Done`.
+
+## Le lien vers ta PR
+
+Une carte en `Done` doit dire **par quoi** le ticket a été fait. Juste après la fusion :
+
+```bash
+.sandcastle/bin/projet lie <numéro d'issue> <numéro de PR>
+```
+
+Ce n'est pas une politesse, c'est le seul lien qui survit. GitHub ne pose le « closed
+by » que pour une PR visant la branche par défaut — la tienne vise `develop` — et le
+`--delete-branch` de ta fusion efface le lien « Development » qui restait. Sans ce
+commentaire, l'issue se retrouve en `Done` sans aucune trace de la PR : ni le porteur
+du projet ni ton successeur ne peuvent retrouver le code qui la ferme.
+
+La commande lit la PR elle-même et n'attend de toi que les deux numéros. Elle est
+idempotente — rappelée sur un couple déjà lié, elle ne double pas — et elle refuse une
+PR non fusionnée.
 
 ## Les commentaires d'issue
 
@@ -315,10 +334,15 @@ Lis `.claude/skills/README.md` si tu veux le raisonnement complet.
    sans eux le `Closes #<numéro>` disparaîtrait du commit. C'est lui qui fermera
    l'issue quand un humain aura fait remonter `develop` jusqu'à `main`.
 
-   Puis pose la carte :
+   Puis, dans cet ordre, lie la PR à l'issue et pose la carte :
    ```bash
+   .sandcastle/bin/projet lie <numéro> <numéro de PR>
    .sandcastle/bin/projet statut <numéro> "Done"
    ```
+   Le `lie` d'abord : la fusion vient d'effacer les deux liens que GitHub tenait tout
+   seul, et une carte en `Done` qui ne nomme pas sa PR est un ticket qu'on ne sait plus
+   relier à son code. Aucune itération ne se termine sans lui.
+
    Tu n'attends l'accord de personne pour ça, et tu ne fermes pas l'issue à la main :
    le `Closes #<numéro>` du commit s'en chargera en arrivant sur `main`.
 

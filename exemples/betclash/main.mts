@@ -132,7 +132,7 @@ await run({
         // (commits sur sa branche de départ, tickets enchaînés sur la branche
         // du précédent) : ces hooks refusent un commit hors branche d'issue,
         // un message qui cite une autre issue que celle de la branche, et tout
-        // push direct sur `develop` ou `main`. Cf. .sandcastle/git-hooks/.
+        // push direct sur `develop` ou `main`. Cf. .sandcastle/harness/git-hooks/.
         //
         // On les copie **hors du dépôt** avant de brancher `core.hooksPath`
         // dessus : l'agent change de branche à chaque itération, et des hooks
@@ -141,7 +141,7 @@ await run({
         // Le garde-fou ne doit pas dépendre de la branche qu'il surveille.
         {
           command:
-            'mkdir -p "$HOME"/.git-hooks-betclash && cp .sandcastle/git-hooks/* "$HOME"/.git-hooks-betclash/ && chmod +x "$HOME"/.git-hooks-betclash/* && git config core.hooksPath "$HOME"/.git-hooks-betclash',
+            'mkdir -p "$HOME"/.git-hooks-betclash && cp .sandcastle/harness/git-hooks/* "$HOME"/.git-hooks-betclash/ && chmod +x "$HOME"/.git-hooks-betclash/* && git config core.hooksPath "$HOME"/.git-hooks-betclash',
         },
         // Postgres local : le cluster est initialisé au build de l'image, sous
         // l'utilisateur agent. Les tests fonctionnels ont donc une vraie base

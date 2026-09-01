@@ -15,7 +15,7 @@ large. Si la liste est vide, il n'y a rien à faire.
 
 C'est [le projet BetClash](https://github.com/users/petite-olive-verte/projects/5).
 Il doit refléter l'état réel à tout instant : c'est là que le porteur du projet regarde
-où en est la semaine. Tu le tiens à jour avec `.sandcastle/bin/projet` (voir plus bas).
+où en est la semaine. Tu le tiens à jour avec `.sandcastle/harness/bin/projet` (voir plus bas).
 
 ## Derniers commits
 
@@ -97,10 +97,10 @@ Trois outils, à utiliser au fil de l'eau — jamais tous en bloc à la fin.
 ## La colonne du ticket
 
 ```bash
-.sandcastle/bin/projet statut <numéro> "<colonne>"   # déplace la carte
-.sandcastle/bin/projet montre <numéro>               # affiche sa colonne
-.sandcastle/bin/projet lie <numéro> <numéro de PR>   # lie la PR à l'issue
-.sandcastle/bin/projet colonnes                      # liste les colonnes
+.sandcastle/harness/bin/projet statut <numéro> "<colonne>"   # déplace la carte
+.sandcastle/harness/bin/projet montre <numéro>               # affiche sa colonne
+.sandcastle/harness/bin/projet lie <numéro> <numéro de PR>   # lie la PR à l'issue
+.sandcastle/harness/bin/projet colonnes                      # liste les colonnes
 ```
 
 | Colonne | Quand tu l'y mets |
@@ -128,7 +128,7 @@ carte va en `In pause`, pas en `Done`.
 Une carte en `Done` doit dire **par quoi** le ticket a été fait. Juste après la fusion :
 
 ```bash
-.sandcastle/bin/projet lie <numéro d'issue> <numéro de PR>
+.sandcastle/harness/bin/projet lie <numéro d'issue> <numéro de PR>
 ```
 
 Ce n'est pas une politesse : sans lui, personne ne pose le lien. GitHub n'honore les
@@ -204,7 +204,7 @@ même mention doit voyager avec le commit — voir l'étape 9.
 
 ## Les garde-fous
 
-Trois hooks git sont installés dans le conteneur (`.sandcastle/git-hooks/`). Ils
+Trois hooks git sont installés dans le conteneur (`.sandcastle/harness/git-hooks/`). Ils
 refusent :
 
 | Ce qu'ils refusent | Ce qu'il faut faire à la place |
@@ -342,8 +342,8 @@ Lis `.claude/skills/README.md` si tu veux le raisonnement complet.
 
    Puis, dans cet ordre, lie la PR à l'issue et pose la carte :
    ```bash
-   .sandcastle/bin/projet lie <numéro> <numéro de PR>
-   .sandcastle/bin/projet statut <numéro> "Done"
+   .sandcastle/harness/bin/projet lie <numéro> <numéro de PR>
+   .sandcastle/harness/bin/projet statut <numéro> "Done"
    ```
    Le `lie` d'abord : GitHub n'a jamais posé ce lien, ta PR visant `develop`, et une
    carte en `Done` qui ne nomme pas sa PR est un ticket qu'on ne sait plus relier à son

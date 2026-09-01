@@ -98,17 +98,42 @@ Le raisonnement complet est dans [`.claude/skills/README.md`](../.claude/skills/
 allers-retours éventuels. Une itération est nettement plus longue qu'avant. Si un
 run doit être court, baisse `maxIterations` — ne rogne pas le pipeline.
 
-## `bin/projet` — la carte du tableau
+## `harness/` — le harnais, partagé avec d'autres projets
+
+`bin/projet` et les trois hooks ne sont plus propres à BetClash : ils vivent dans
+[sandcastle-harness](https://github.com/petite-olive-verte/sandcastle-harness) et sont
+montés ici en subtree. Ce qui reste à BetClash est autour : `prompt.md`, `main.mts`,
+`Dockerfile`, `projet.env`.
+
+```bash
+git subtree pull --prefix=.sandcastle/harness harness main --squash   # redescendre l'amont
+git subtree push --prefix=.sandcastle/harness harness main            # y renvoyer une amélioration
+```
+
+Le remote s'ajoute une fois par clone :
+
+```bash
+git remote add harness https://github.com/petite-olive-verte/sandcastle-harness.git
+```
+
+Tu édites les fichiers de `harness/` là où ils sont ; c'est le `subtree push` qui décide
+si l'amélioration remonte. Rien n'oblige les deux à rester alignés.
+
+Le harnais lit sa configuration dans `.sandcastle/projet.env` — versionné, sans secret.
+Ici, une seule ligne : le numéro du tableau. Le dépôt et le porteur se déduisent du dépôt
+courant.
+
+## `harness/bin/projet` — la carte du tableau
 
 Le tableau de projet n'a pas de CLI dans `gh` pour « déplace l'issue #12 en Done » : il
 faut passer par GraphQL. `bin/projet` emballe ça en une ligne, et c'est ce que le prompt
 demande à l'agent d'appeler.
 
 ```bash
-.sandcastle/bin/projet statut 12 "In Progress"
-.sandcastle/bin/projet montre 12
-.sandcastle/bin/projet lie 12 75         # lie la PR #75 à l'issue #12
-.sandcastle/bin/projet colonnes          # Todo · In Progress · In pause · Done · Review
+.sandcastle/harness/bin/projet statut 12 "In Progress"
+.sandcastle/harness/bin/projet montre 12
+.sandcastle/harness/bin/projet lie 12 75         # lie la PR #75 à l'issue #12
+.sandcastle/harness/bin/projet colonnes          # Todo · In Progress · In pause · Done · Review
 ```
 
 `lie` est là parce que GitHub ne pose pas ce lien tout seul chez nous : il n'honore les
@@ -142,7 +167,7 @@ n'est donc jamais perdu de vue. `montre` ne modifie rien.
 Le script ne dépend que de `gh` (il utilise `gh api graphql --jq`, pas `jq`). Le projet
 visé se règle par `PROJET_NUMERO`, `PROJET_PROPRIETAIRE`, `PROJET_DEPOT`.
 
-## `git-hooks/` — le flux branche → PR, en dur
+## `harness/git-hooks/` — le flux branche → PR, en dur
 
 Le prompt a décrit ce flux dès le départ ; l'agent en est sorti quand même. Il a
 committé sur sa branche de départ, puis enchaîné le ticket suivant sur la branche du
@@ -173,7 +198,7 @@ Les hooks ne s'appliquent **que dans le conteneur** : rien n'est posé sur le d�
 l'hôte. Pour les essayer :
 
 ```bash
-git -c core.hooksPath=.sandcastle/git-hooks commit -m "…"
+git -c core.hooksPath=.sandcastle/harness/git-hooks commit -m "…"
 ```
 
 ## Après un run — ce qu'il te reste à faire
@@ -261,10 +286,10 @@ le tableau reste figé. `.env.example` détaille les permissions d'un jeton fine
 | Changer sa méthode de conception ou de test | `.claude/skills/` — le prompt dit quand, les skills disent comment |
 | Rendre la revue non bloquante | la section « Ce que la revue déclenche » de `.claude/skills/revue-de-code/SKILL.md` **et** l'étape 6 de `prompt.md` |
 | Durcir le grill (panel de lentilles) | `.claude/skills/griller-le-ticket/SKILL.md` — un sous-agent par angle, au lieu d'un seul |
-| Assouplir ou durcir le flux branche → PR | `git-hooks/` **et** `prompt.md` — les deux disent la même chose |
+| Assouplir ou durcir le flux branche → PR | `harness/git-hooks/` **et** `prompt.md` — les deux disent la même chose |
 | Relire chaque PR d'issue plutôt que le lot | retirer l'étape 9 de `prompt.md` — les PR restent alors ouvertes sur `develop` |
 | Restreindre les tickets pris | retirer le label `Sandcastle` des issues à mettre de côté |
-| Viser un autre tableau | `PROJET_NUMERO` / `PROJET_PROPRIETAIRE` |
+| Viser un autre tableau | `.sandcastle/projet.env` |
 | Voir les logs d'un run | `.sandcastle/logs/` |
 | « Branch 'develop' is already checked out » | l'hôte est sur `develop` — `git switch main` |
 

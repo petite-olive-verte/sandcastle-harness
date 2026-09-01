@@ -6,15 +6,16 @@
 #   projet statut 12 "In Progress"   déplace l'issue #12 dans la colonne
 #   projet montre 12                 affiche la colonne où elle se trouve
 #   projet colonnes                  liste les colonnes possibles
-#   projet lie 12 75                 note sur l'issue #12 que la PR #75 la livre
+#   projet lie 12 75                 lie la PR #75 à l'issue #12 dans « Development »
 #
 # L'issue est ajoutée au projet si elle n'y figure pas encore : une issue
 # traitée se retrouve donc toujours sur le tableau, même créée après coup.
 #
-# `lie` existe parce que GitHub perd le lien issue → PR : le « closed by » n'est
-# posé que pour une PR visant la branche par défaut, et le `--delete-branch` de
-# la fusion efface le lien « Development » qui restait. Un commentaire, lui, ne
-# s'efface pas. La commande est idempotente : rappelée, elle ne double pas.
+# `lie` existe parce que GitHub ne pose pas ce lien tout seul chez nous : il
+# n'honore les `Closes #n` que pour une PR visant la branche par défaut, et les
+# nôtres visent `develop`. La mutation `addCloseIssueReferences` le pose à la
+# main ; le lien tient même après un `--delete-branch`, et c'est lui que le
+# tableau de projet affiche. La commande est idempotente.
 #
 # Tout passe par `gh api graphql --jq` : ni jq ni python ne sont requis dans
 # l'image. GH_TOKEN doit porter la portée `project`, sinon l'API répond
@@ -25,6 +26,7 @@ DEPOT=${PROJET_DEPOT:-petite-olive-verte/betclash}
 PROPRIETAIRE=${PROJET_PROPRIETAIRE:-petite-olive-verte}
 NUMERO=${PROJET_NUMERO:-5}
 CHAMP=${PROJET_CHAMP:-Status}
+PORTEUR=${PROJET_PORTEUR:-petite-olive-verte}
 
 PROPRIO_DEPOT=${DEPOT%%/*}
 NOM_DEPOT=${DEPOT##*/}
@@ -109,37 +111,61 @@ trouve_la_pr() {
     --jq "[.[] | select((.headRefName | startswith(\"$1-\")) or (.body | test(\"(?i)\\\\bcloses +#$1\\\\b\")))] | max_by(.number) | .number // empty"
 }
 
-# Pose sur l'issue le commentaire qui nomme sa PR. Idempotent : la marque HTML
-# en pied de commentaire est la clé qu'on relit.
+# Pose le lien natif issue → PR, celui qu'affiche l'encart « Development ».
+# Idempotent : on relit les liens déjà posés avant d'en ajouter un.
 lie_la_pr() {
-  local issue=$1 pr=$2 marque deja titre commit corps
-  marque="<!-- sandcastle:pr-liee=$pr -->"
+  local issue=$1 pr=$2 ids id_issue id_pr deja
 
-  deja=$(gh issue view "$issue" --repo "$DEPOT" --json comments \
-    --jq "[.comments[] | select(.body | contains(\"$marque\"))] | length")
-  if [ "${deja:-0}" != "0" ]; then
-    echo "#$issue ← #$pr (déjà lié)"
-    return 0
+  ids=$(gh api graphql -f query='
+    query($proprietaire:String!, $depot:String!, $issue:Int!, $pr:Int!) {
+      repository(owner: $proprietaire, name: $depot) {
+        issue(number: $issue) {
+          id
+          closedByPullRequestsReferences(first: 20) { nodes { number } }
+        }
+        pullRequest(number: $pr) { id merged }
+      }
+    }' -F proprietaire="$PROPRIO_DEPOT" -F depot="$NOM_DEPOT" \
+    -F issue="$issue" -F pr="$pr" \
+    --jq '[.data.repository.issue.id,
+           .data.repository.pullRequest.id,
+           (.data.repository.pullRequest.merged | tostring),
+           ([.data.repository.issue.closedByPullRequestsReferences.nodes[].number]
+             | map(tostring) | join(" "))] | join("\n")')
+
+  id_issue=$(printf '%s\n' "$ids" | sed -n 1p)
+  id_pr=$(printf '%s\n' "$ids" | sed -n 2p)
+
+  if [ -z "$id_issue" ] || [ -z "$id_pr" ]; then
+    echo "projet: issue #$issue ou PR #$pr introuvable dans $DEPOT" >&2
+    return 1
   fi
-
-  commit=$(gh pr view "$pr" --repo "$DEPOT" --json mergeCommit --jq '.mergeCommit.oid // ""')
-  if [ -z "$commit" ]; then
+  if [ "$(printf '%s\n' "$ids" | sed -n 3p)" != "true" ]; then
     echo "projet: la PR #$pr n'est pas fusionnée — lie-la une fois la fusion faite" >&2
     return 1
   fi
-  titre=$(gh pr view "$pr" --repo "$DEPOT" --json title --jq '.title')
 
-  # Un heredoc dans $(…) dans "…" casse sur le bash 3.2 de macOS : simple variable.
-  corps="**Livrée par #$pr** — $titre
+  for deja in $(printf '%s\n' "$ids" | sed -n 4p); do
+    if [ "$deja" = "$pr" ]; then
+      echo "#$issue ← #$pr (déjà lié)"
+      return 0
+    fi
+  done
 
-Fusionnée en squash dans \`develop\`, commit [\`${commit:0:7}\`](https://github.com/$DEPOT/commit/$commit).
-
-La branche ayant été supprimée à la fusion, GitHub n'affiche plus la PR dans « Development » : ce commentaire est le lien qui reste.
-
-$marque"
-
-  gh issue comment "$issue" --repo "$DEPOT" --body "$corps" >/dev/null
+  gh api graphql -f query='
+    mutation($issue:ID!, $prs:[ID!]!) {
+      addCloseIssueReferences(input: {issueId: $issue, pullRequestIds: $prs}) {
+        clientMutationId
+      }
+    }' -F issue="$id_issue" -F prs="$id_pr" --silent
   echo "#$issue ← #$pr"
+}
+
+# Porte l'issue au crédit de celui qui tient le projet. `--add-assignee` ne
+# double pas : rappelé sur une issue déjà assignée, il ne fait rien.
+assigne_le_porteur() {
+  gh issue edit "$1" --repo "$DEPOT" --add-assignee "$PORTEUR" >/dev/null
+  echo "#$1 → @$PORTEUR"
 }
 
 commande=${1:-}
@@ -212,10 +238,11 @@ case "$commande" in
       --silent
     echo "#$issue → $colonne"
 
-    # Une carte en Done sans PR nommée est un ticket qu'on ne sait plus relier à
-    # son code. On ne compte pas sur la mémoire de l'agent : on lie ici, et on se
-    # contente d'un avertissement si la PR reste introuvable — poser la carte
-    # compte plus que le lien, et le lien se rattrape avec « projet lie ».
+    # Une carte en Done sans PR liée est un ticket qu'on ne sait plus relier à son
+    # code, et sans personne dessus un ticket dont on ne sait plus à qui revient
+    # la suite. On ne compte pas sur la mémoire de l'agent : les deux se posent
+    # ici. Un raté avertit sans faire échouer la commande — poser la carte compte
+    # plus que ses à-côtés, et l'un comme l'autre se rattrapent après coup.
     if [ "$colonne" = "Done" ]; then
       pr=$(trouve_la_pr "$issue" || true)
       if [ -n "$pr" ]; then
@@ -223,6 +250,8 @@ case "$commande" in
       else
         echo "projet: aucune PR fusionnée trouvée pour #$issue — appelle « projet lie $issue <PR> »" >&2
       fi
+      assigne_le_porteur "$issue" || \
+        echo "projet: @$PORTEUR n'a pas pu être assigné à #$issue" >&2
     fi
     ;;
 

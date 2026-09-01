@@ -99,7 +99,7 @@ Trois outils, à utiliser au fil de l'eau — jamais tous en bloc à la fin.
 ```bash
 .sandcastle/bin/projet statut <numéro> "<colonne>"   # déplace la carte
 .sandcastle/bin/projet montre <numéro>               # affiche sa colonne
-.sandcastle/bin/projet lie <numéro> <numéro de PR>   # note la PR qui livre l'issue
+.sandcastle/bin/projet lie <numéro> <numéro de PR>   # lie la PR à l'issue
 .sandcastle/bin/projet colonnes                      # liste les colonnes
 ```
 
@@ -107,7 +107,7 @@ Trois outils, à utiliser au fil de l'eau — jamais tous en bloc à la fin.
 |---|---|
 | `In Progress` | dès que tu prends le ticket, **avant** d'explorer |
 | `In pause` | tu es bloqué, ou ta PR n'est pas fusionnable |
-| `Done` | ta PR est fusionnée dans `develop` — le ticket est fini de ton côté |
+| `Done` | ta PR est fusionnée dans `develop` — le ticket est fini de ton côté ; la PR y est liée et le porteur assigné |
 | `Review` | **pas à toi.** Un humain a pris `develop` en relecture avant `main` |
 
 L'issue est ajoutée au projet si elle n'y figurait pas.
@@ -131,15 +131,21 @@ Une carte en `Done` doit dire **par quoi** le ticket a été fait. Juste après 
 .sandcastle/bin/projet lie <numéro d'issue> <numéro de PR>
 ```
 
-Ce n'est pas une politesse, c'est le seul lien qui survit. GitHub ne pose le « closed
-by » que pour une PR visant la branche par défaut — la tienne vise `develop` — et le
-`--delete-branch` de ta fusion efface le lien « Development » qui restait. Sans ce
-commentaire, l'issue se retrouve en `Done` sans aucune trace de la PR : ni le porteur
-du projet ni ton successeur ne peuvent retrouver le code qui la ferme.
+Ce n'est pas une politesse : sans lui, personne ne pose le lien. GitHub n'honore les
+`Closes #n` que pour une PR visant la branche par défaut, et la tienne vise `develop` —
+l'encart « Development » de l'issue reste donc vide, et l'issue se retrouve en `Done`
+sans aucune trace de la PR. Ni le porteur du projet ni ton successeur ne peuvent alors
+retrouver le code qui la ferme.
 
-La commande lit la PR elle-même et n'attend de toi que les deux numéros. Elle est
-idempotente — rappelée sur un couple déjà lié, elle ne double pas — et elle refuse une
-PR non fusionnée.
+`lie` appelle la mutation qui remplit cet encart : c'est le lien que GitHub aurait posé
+lui-même, et il tient malgré le `--delete-branch` de ta fusion. La commande lit la PR
+elle-même et n'attend de toi que les deux numéros. Elle est idempotente — rappelée sur
+un couple déjà lié, elle ne fait rien — et elle refuse une PR non fusionnée.
+
+`projet statut <numéro> "Done"` fait les deux gestes tout seul : il retrouve la PR par
+la convention de branche, la lie, puis assigne l'issue au porteur du projet. Tu appelles
+quand même `lie` toi-même juste après la fusion — c'est ta PR, tu en connais le numéro,
+et la recherche automatique n'est qu'un filet.
 
 ## Les commentaires d'issue
 
@@ -339,9 +345,10 @@ Lis `.claude/skills/README.md` si tu veux le raisonnement complet.
    .sandcastle/bin/projet lie <numéro> <numéro de PR>
    .sandcastle/bin/projet statut <numéro> "Done"
    ```
-   Le `lie` d'abord : la fusion vient d'effacer les deux liens que GitHub tenait tout
-   seul, et une carte en `Done` qui ne nomme pas sa PR est un ticket qu'on ne sait plus
-   relier à son code. Aucune itération ne se termine sans lui.
+   Le `lie` d'abord : GitHub n'a jamais posé ce lien, ta PR visant `develop`, et une
+   carte en `Done` qui ne nomme pas sa PR est un ticket qu'on ne sait plus relier à son
+   code. Aucune itération ne se termine sans lui. Le `statut "Done"` assigne au passage
+   l'issue au porteur du projet.
 
    Tu n'attends l'accord de personne pour ça, et tu ne fermes pas l'issue à la main :
    le `Closes #<numéro>` du commit s'en chargera en arrivant sur `main`.

@@ -107,16 +107,20 @@ demande à l'agent d'appeler.
 ```bash
 .sandcastle/bin/projet statut 12 "In Progress"
 .sandcastle/bin/projet montre 12
-.sandcastle/bin/projet lie 12 75         # note sur #12 que la PR #75 la livre
+.sandcastle/bin/projet lie 12 75         # lie la PR #75 à l'issue #12
 .sandcastle/bin/projet colonnes          # Todo · In Progress · In pause · Done · Review
 ```
 
-`lie` est là parce que GitHub perd le lien issue → PR dès la fusion : le « closed by »
-n'est posé que pour une PR visant la branche par défaut, et le `--delete-branch` efface
-le lien « Development » qui restait. Une carte en `Done` ne dit alors plus *par quoi*
-elle a été faite. `lie` pose sur l'issue un commentaire qui nomme la PR et le commit de
-squash — un commentaire, ça ne s'efface pas. La commande est idempotente : rappelée sur
-un couple déjà lié, elle ne double pas.
+`lie` est là parce que GitHub ne pose pas ce lien tout seul chez nous : il n'honore les
+`Closes #n` que pour une PR visant la branche par défaut, et les nôtres visent
+`develop`. Une carte en `Done` ne dit alors plus *par quoi* elle a été faite. `lie`
+appelle `addCloseIssueReferences`, la mutation qui remplit l'encart « Development » —
+c'est le lien que GitHub aurait posé lui-même, et il survit au `--delete-branch`. La
+commande est idempotente : rappelée sur un couple déjà lié, elle ne fait rien.
+
+`statut … "Done"` retrouve la PR par la convention de branche, appelle `lie`, et assigne
+l'issue au porteur du projet (`PROJET_PORTEUR`, `petite-olive-verte` par défaut) : une
+carte en `Done` sans personne dessus ne dit plus à qui revient la suite.
 
 Les colonnes, et à qui appartient chacune :
 

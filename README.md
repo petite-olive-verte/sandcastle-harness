@@ -1,205 +1,202 @@
 # sandcastle-harness
 
-[sandcastle](https://github.com/mattpocock/sandcastle) fait tourner un agent Claude Code
-dans un conteneur isolé. Il ne dit rien de ce que l'agent doit faire de son travail — et
-laissé à lui-même, l'agent committe sur la branche où il a démarré, enchaîne le ticket
-suivant sans changer de branche, et laisse derrière lui du code qu'aucune issue ne
-désigne.
+[sandcastle](https://github.com/mattpocock/sandcastle) runs a Claude Code agent in an
+isolated container. It says nothing about what the agent should do with its work. Left
+to itself, the agent commits on the branch it started on, moves on to the next ticket
+without switching branches, and leaves behind code that no issue points to.
 
-Ce dépôt est la couche qui manque : **un flux `issue → branche → PR → tableau`, rendu
-impossible à quitter**. Trois hooks git qui refusent la dérive plutôt que de la
-déconseiller, un CLI pour tenir un tableau GitHub Projects depuis le conteneur, et un
-prompt d'itération à trous.
+This repo is the missing layer: **an `issue → branch → PR → board` flow the agent
+cannot leave**. Three git hooks that refuse drift instead of advising against it, a CLI
+to keep a GitHub Projects board up to date from inside the container, and an iteration
+prompt with blanks to fill in.
 
-Il est extrait d'un projet réel — [BetClash](https://github.com/petite-olive-verte/betclash),
-dont l'instance complète est dans [`exemples/betclash/`](exemples/betclash/) — et
-l'historique de ce dépôt est celui de ce dossier-là.
+It was extracted from a real project, [BetClash](https://github.com/petite-olive-verte/betclash),
+whose full instance lives in [`exemples/betclash/`](exemples/betclash/). This repo's
+history is the history of that folder.
 
-## Le flux qu'il impose
+## The flow it enforces
 
-| Branche | Ce que c'est | Comment elle avance |
+| Branch | What it is | How it moves forward |
 |---|---|---|
-| `<n>-slug` | une issue, une branche, une PR | l'agent y committe, une fois |
-| `develop` | l'intégration : ce que l'agent a produit | la fusion d'une PR d'issue, par l'agent |
-| `main` | la production, branche par défaut | **un humain**, quand il fusionne `develop` |
+| `<n>-slug` | one issue, one branch, one PR | the agent commits to it, once |
+| `develop` | integration: what the agent has produced | the agent merges an issue PR into it |
+| `main` | production, the default branch | **a human**, when they merge `develop` |
 
-L'agent s'arrête à `develop`. Il y fusionne chaque PR dès qu'elle est verte, puis
-enchaîne — aucune relecture ne s'intercale entre deux tickets. Le point de relecture qui
-compte est `develop → main`, et il reste humain.
+The agent stops at `develop`. It merges each PR there as soon as it is green, then moves
+on. No review happens between two tickets. The review point that matters is
+`develop → main`, and it stays human.
 
-Conséquence à connaître : **les issues ne se ferment pas à la fusion**. GitHub n'honore
-les `Closes #n` que sur la branche par défaut. La mention voyage dans le message de
-commit et ferme l'issue le jour où elle atteint `main`. Une carte en `Done` avec une
-issue encore ouverte est donc l'état normal — elle dit « c'est dans `develop` », pas
-« c'est en production ».
+One consequence to know about: **issues do not close on merge**. GitHub only honors
+`Closes #n` on the default branch. The reference travels in the commit message and
+closes the issue the day it reaches `main`. A card in `Done` with an issue still open is
+the normal state. It means "this is in `develop`", not "this is in production".
 
-## Ce qu'il y a dedans
+## What's inside
 
 ```
-bin/projet          le CLI du tableau : statut · montre · lie · colonnes
-git-hooks/          pre-commit · commit-msg · pre-push — les garde-fous
-prompt.base.md      le prompt d'itération, à trous
-modeles/            ce que tu copies côté projet : main.mts · projet.env · .env.example
-exemples/betclash/  une instance complète et réelle : prompt · main.mts · Dockerfile
+bin/projet          the board CLI: statut · montre · lie · colonnes
+git-hooks/          pre-commit · commit-msg · pre-push, the guardrails
+prompt.base.md      the iteration prompt, with blanks to fill in
+modeles/            what you copy into the project: main.mts · projet.env · .env.example
+exemples/betclash/  a full, real instance: prompt · main.mts · Dockerfile
 ```
 
 ## Installation
 
-Le harnais se monte en `.sandcastle/harness/`, **à côté** de ce qui est propre au projet.
-La séparation n'est pas cosmétique : avec un subtree, le dépôt distant *est* le contenu du
-dossier. Un subtree posé sur `.sandcastle/` tout entier renverrait ton `prompt.md` à
-l'amont à chaque `push`, et voudrait l'écraser à chaque `pull`.
+The harness is mounted at `.sandcastle/harness/`, **next to** what belongs to the
+project. The split is not cosmetic. With a subtree, the remote repo *is* the content of
+the folder. A subtree placed on the whole of `.sandcastle/` would send your `prompt.md`
+upstream on every `push`, and would try to overwrite it on every `pull`.
 
 ```bash
 git remote add harness https://github.com/petite-olive-verte/sandcastle-harness.git
 git subtree add --prefix=.sandcastle/harness harness main --squash
 ```
 
-Puis, côté projet :
+Then, on the project side:
 
 ```bash
-cp .sandcastle/harness/modeles/projet.env    .sandcastle/projet.env    # et remplis PROJET_NUMERO
-cp .sandcastle/harness/modeles/main.mts      .sandcastle/main.mts      # et remplis le dépôt, l'image, les hooks
+cp .sandcastle/harness/modeles/projet.env    .sandcastle/projet.env    # and fill in PROJET_NUMERO
+cp .sandcastle/harness/modeles/main.mts      .sandcastle/main.mts      # and fill in the repo, the image, the hooks
 cp .sandcastle/harness/modeles/.env.example  .sandcastle/.env.example
 cp .sandcastle/harness/modeles/gitignore     .sandcastle/.gitignore
-cp .sandcastle/harness/prompt.base.md        .sandcastle/prompt.md     # et remplis les {{marqueurs}}
+cp .sandcastle/harness/prompt.base.md        .sandcastle/prompt.md     # and fill in the {{markers}}
 ```
 
-Tu écris ton propre `Dockerfile` — c'est la couche qui dépend de ta pile.
-[`exemples/betclash/Dockerfile`](exemples/betclash/Dockerfile) en montre un complet
-(PHP 8.3, Composer, Postgres 16 initialisé au build sous un utilisateur non-root).
+You write your own `Dockerfile`. That is the layer that depends on your stack.
+[`exemples/betclash/Dockerfile`](exemples/betclash/Dockerfile) shows a complete one
+(PHP 8.3, Composer, Postgres 16 initialized at build time under a non-root user).
 
-L'arborescence obtenue :
+The resulting tree:
 
 ```
 .sandcastle/
-├── harness/        ← le subtree, partagé entre projets
-├── prompt.md       ← à toi
-├── main.mts        ← à toi
-├── Dockerfile      ← à toi
-├── projet.env      ← à toi, versionné : aucun secret
-└── .env            ← à toi, jamais versionné : les jetons
+├── harness/        ← the subtree, shared across projects
+├── prompt.md       ← yours
+├── main.mts        ← yours
+├── Dockerfile      ← yours
+├── projet.env      ← yours, committed: no secrets
+└── .env            ← yours, never committed: the tokens
 ```
 
-## Les marqueurs de `prompt.base.md`
+## The markers in `prompt.base.md`
 
-Le prompt porte le déroulé d'une itération — prendre, griller, spécifier, implémenter,
-vérifier, relire, committer, ouvrir la PR, fusionner — et ce déroulé ne dépend pas du
-projet. Ce qui en dépend tient en douze trous :
+The prompt carries the steps of an iteration: pick up, grill, write the spec, implement,
+check, review, commit, open the PR, merge. Those steps do not depend on the project.
+What does depend on it fits in twelve blanks:
 
-| Marqueur | Ce qu'on y met |
+| Marker | What goes in it |
 |---|---|
-| `{{LABEL}}` | le label qui rend une issue prenable par l'agent (`Sandcastle` chez BetClash) |
-| `{{PROPRIETAIRE}}` · `{{DEPOT}}` · `{{PROJET_NUMERO}}` | de quoi interroger le tableau |
-| `{{MISSION}}` | ce que le projet construit, en un paragraphe, échéances comprises |
-| `{{DOCUMENTATION}}` | la table « quel fichier lire, et quand » — c'est elle qui fait autorité sur les choix |
-| `{{ORDRE_DES_TICKETS}}` | comment les tickets s'ordonnent entre eux, s'ils s'ordonnent |
-| `{{SLUG}}` · `{{EXEMPLE_BRANCHE}}` | la convention de nom après le numéro d'issue |
-| `{{STRATEGIE_DE_TEST}}` | ce qui se teste sans base, ce qui a besoin d'une, et comment l'atteindre |
-| `{{VERIFICATIONS}}` | le bloc de commandes qui doit passer avant la revue |
-| `{{SKILLS}}` | les skills du dépôt et l'étape où chacune s'invoque |
+| `{{LABEL}}` | the label that makes an issue available to the agent (`Sandcastle` at BetClash) |
+| `{{PROPRIETAIRE}}` · `{{DEPOT}}` · `{{PROJET_NUMERO}}` | what it takes to query the board |
+| `{{MISSION}}` | what the project builds, in one paragraph, deadlines included |
+| `{{DOCUMENTATION}}` | the "which file to read, and when" table. It has the final say on choices |
+| `{{ORDRE_DES_TICKETS}}` | how tickets are ordered relative to each other, if they are |
+| `{{SLUG}}` · `{{EXEMPLE_BRANCHE}}` | the naming convention after the issue number |
+| `{{STRATEGIE_DE_TEST}}` | what can be tested without a database, what needs one, and how to reach it |
+| `{{VERIFICATIONS}}` | the block of commands that must pass before review |
+| `{{SKILLS}}` | the repo's skills and the step where each one is invoked |
 
-Le prompt suppose quatre skills dans `.claude/skills/` — griller le ticket, rédiger la
-spec, TDD, revue de code — invoquées aux étapes 2, 3, 4 et 6. Elles ne sont pas dans ce
-dépôt : elles vivent dans le projet, et l'étape correspondante se retire si tu n'en veux
-pas. L'adaptation qui compte, si tu pars des
-[skills de Matt Pocock](https://github.com/mattpocock/skills), tient en un point : les
-originales attendent qu'un humain réponde. Ici personne ne répondra, et c'est la spec
-publiée en commentaire d'issue qui tient ce rôle — écrite avant le premier test, opposée
-au code par la revue.
+The prompt assumes four skills in `.claude/skills/`, invoked at steps 2, 3, 4 and 6:
+grilling the ticket, writing the spec, TDD, and code review. They are not in this repo.
+They live in the project, and you can remove the matching step if you don't want one.
+If you start from [Matt Pocock's skills](https://github.com/mattpocock/skills), the one
+adaptation that matters is this: the originals expect a human to answer. Here nobody
+will answer, and the spec posted as an issue comment plays that role. It is written
+before the first test, and the review checks the code against it.
 
-Les expressions `` !`…` `` en tête du prompt sont évaluées par sandcastle dans le
-conteneur au début de chaque itération : l'agent lit toujours l'état frais des issues, du
-tableau et du dépôt.
+The `` !`…` `` expressions at the top of the prompt are evaluated by sandcastle inside
+the container at the start of each iteration, so the agent always reads the fresh state
+of the issues, the board and the repo.
 
-## `bin/projet` — le tableau depuis le conteneur
+## `bin/projet`, the board from inside the container
 
-`gh` n'a pas de commande pour « déplace l'issue #12 en Done » : il faut passer par
-GraphQL. Ce script emballe ça en une ligne, sans dépendre de `jq` ni de `python` dans
-l'image.
+`gh` has no command for "move issue #12 to Done". You have to go through GraphQL. This
+script wraps that in one line, without depending on `jq` or `python` in the image.
 
 ```bash
 .sandcastle/harness/bin/projet statut 12 "In Progress"
 .sandcastle/harness/bin/projet montre 12
-.sandcastle/harness/bin/projet lie 12 75      # lie la PR #75 à l'issue #12
+.sandcastle/harness/bin/projet lie 12 75      # links PR #75 to issue #12
 .sandcastle/harness/bin/projet colonnes
 ```
 
-Une issue absente du tableau y est ajoutée au passage : `gh issue create` ne l'y met pas,
-et un ticket créé en cours de route se retrouverait invisible.
+An issue missing from the board gets added along the way. `gh issue create` does not add
+it, and a ticket created mid-run would end up invisible.
 
-`lie` existe parce que **GitHub ne pose pas le lien issue → PR quand la PR ne vise pas la
-branche par défaut**. La mutation `addCloseIssueReferences` le pose à la main : c'est le
-lien de l'encart « Development », celui que le tableau affiche, et il survit au
-`--delete-branch` de la fusion. `statut <n> "Done"` le fait tout seul — il retrouve la PR
-par le préfixe de branche, sinon par le `Closes #n` du corps — et assigne l'issue au
-porteur du projet. Ce que l'agent doit penser à faire, il finit par l'oublier ; on
-l'accroche donc au geste qu'il fait de toute façon.
+`lie` exists because **GitHub does not create the issue → PR link when the PR does not
+target the default branch**. The `addCloseIssueReferences` mutation creates it by hand.
+It is the link in the "Development" box, the one the board shows, and it survives the
+`--delete-branch` of the merge. `statut <n> "Done"` does it on its own. It finds the PR
+by branch prefix, or failing that by the `Closes #n` in the body, and assigns the issue
+to the project owner. Whatever the agent has to remember to do, it ends up forgetting,
+so we attach it to an action it takes anyway.
 
-Un raté sur le lien ou l'assignation avertit sans faire échouer la commande : poser la
-carte compte plus que ses à-côtés.
+A failure on the link or the assignment prints a warning without failing the command.
+Getting the card in place matters more than the extras.
 
-La configuration vit dans `.sandcastle/projet.env`, versionné et sans secret. Seul
-`PROJET_NUMERO` est obligatoire ; le dépôt se déduit de `gh repo view`, le porteur du
-propriétaire du dépôt. `PROJET_PORTEE=organization` pour un tableau d'organisation.
+Configuration lives in `.sandcastle/projet.env`, committed and free of secrets. Only
+`PROJET_NUMERO` is required. The repo is inferred from `gh repo view`, and the project
+owner from the repo's owner. Set `PROJET_PORTEE=organization` for an organization board.
 
-`GH_TOKEN` doit porter la portée `project` en plus de `repo`, sinon l'API répond
-« Resource not accessible by personal access token » et le tableau reste figé pendant que
-l'agent code et ouvre ses PR.
+`GH_TOKEN` must carry the `project` scope in addition to `repo`. Otherwise the API
+answers "Resource not accessible by personal access token" and the board stays frozen
+while the agent writes code and opens its PRs.
 
-## `git-hooks/` — la dérive rendue impossible
+## `git-hooks/`, drift made impossible
 
-Le prompt décrivait déjà le flux ; l'agent en est sorti quand même. Trois hooks le
-rendent impossible plutôt que déconseillé :
+The prompt already described the flow, and the agent left it anyway. Three hooks make
+it impossible instead of discouraged:
 
-| Hook | Ce qu'il refuse |
+| Hook | What it refuses |
 |---|---|
-| `pre-commit` | un commit sur `develop`, `main`, en HEAD détachée, ou sur une branche qui ne commence pas par `<numéro>-` |
-| `commit-msg` | un message qui ne cite pas le `#<numéro>` porté par le nom de la branche |
-| `pre-push` | un push vers `develop` ou `main` |
+| `pre-commit` | a commit on `develop`, `main`, in detached HEAD, or on a branch that does not start with `<number>-` |
+| `commit-msg` | a message that does not cite the `#<number>` carried by the branch name |
+| `pre-push` | a push to `develop` or `main` |
 
-D'où la convention de nom : `gh issue develop <numéro> --name <numéro>-slug`. Le numéro en
-tête est la clé que lisent `commit-msg` et `pre-commit`. C'est ce qui attrape le cas
-coûteux — l'agent qui passe au ticket suivant sans quitter la branche du précédent voit
-son `Closes #3` refusé sur une branche `2-…`.
+Hence the naming convention: `gh issue develop <number> --name <number>-slug`. The
+leading number is the key that `commit-msg` and `pre-commit` read. This is what catches
+the expensive case. An agent that moves to the next ticket without leaving the previous
+one's branch gets its `Closes #3` refused on a `2-…` branch.
 
-`main.mts` les copie **hors du dépôt** (`$HOME/.git-hooks-agent`) avant de brancher
-`core.hooksPath` dessus. Dans l'arbre de travail ils s'évaporeraient au premier
-`gh issue develop` sur une base qui ne les porte pas encore, et le garde-fou tomberait
-sans bruit.
+`main.mts` copies them **outside the repo** (`$HOME/.git-hooks-agent`) before pointing
+`core.hooksPath` at them. In the working tree they would vanish at the first
+`gh issue develop` on a base that doesn't carry them yet, and the guardrail would drop
+without a sound.
 
-Chaque refus explique en français quoi faire à la place : le message est lu par l'agent,
-pas par un humain. Rien n'est posé sur le dépôt de l'hôte — les hooks ne s'appliquent que
-dans le conteneur. Pour les essayer :
+Each refusal explains in French what to do instead, since the message is read by the
+agent, not by a human. Nothing is installed on the host repo. The hooks only apply
+inside the container. To try them:
 
 ```bash
 git -c core.hooksPath=.sandcastle/harness/git-hooks commit -m "…"
 ```
 
-## Suivre l'amont, et lui renvoyer tes trouvailles
+## Tracking upstream and sending back what you find
 
-Tu édites les fichiers du harnais là où ils sont, dans ton projet. Ensuite :
+You edit the harness files where they are, in your project. Then:
 
 ```bash
-git subtree push --prefix=.sandcastle/harness harness main    # renvoyer une amélioration
-git subtree pull --prefix=.sandcastle/harness harness main --squash   # redescendre l'amont
+git subtree push --prefix=.sandcastle/harness harness main    # send an improvement upstream
+git subtree pull --prefix=.sandcastle/harness harness main --squash   # pull upstream down
 ```
 
-Rien n'oblige les deux à rester alignés : un projet peut diverger et ne jamais remonter.
+Nothing requires the two to stay in sync. A project can diverge and never send anything
+back.
 
-## Limites connues
+## Known limitations
 
-- **`bin/projet` vise un tableau Projects v2**, pas les projets classiques. Le champ de
-  colonnes doit être un `SingleSelect` (`Status` par défaut).
-- **La branche d'intégration s'appelle `develop`**, en dur dans les trois hooks, le
-  prompt et `main.mts`. La changer, c'est changer les trois.
-- **`trouve_la_pr` prend la PR fusionnée de plus grand numéro** qui correspond à l'issue.
-  Deux PR pour un même ticket : c'est la dernière qui est liée.
-- **Juste après un `lie`, `closedByPullRequestsReferences` renvoie des liens fantômes**
-  pendant quelques secondes. Relire côté PR (`closingIssuesReferences`), qui est juste
-  tout de suite.
-- **Le prompt est en français**, l'agent y répond en français, et les hooks aussi.
+- **`bin/projet` targets a Projects v2 board**, not classic projects. The column field
+  must be a `SingleSelect` (`Status` by default).
+- **The integration branch is called `develop`**, hard-coded in the three hooks, the
+  prompt and `main.mts`. Changing it means changing all three.
+- **`trouve_la_pr` takes the merged PR with the highest number** that matches the issue.
+  With two PRs for the same ticket, the last one gets linked.
+- **Right after a `lie`, `closedByPullRequestsReferences` returns ghost links** for a
+  few seconds. Read from the PR side (`closingIssuesReferences`), which is correct right
+  away.
+- **The prompt is in French**, the agent answers in French, and so do the hooks.
 
-## Licence
+## License
 
-MIT — voir [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
